@@ -1,620 +1,964 @@
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:lottie/lottie.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../features/home/home_screen.dart';
-import '../features/profile/profile_screen.dart';
+import '../features/startup/startup_controller.dart';
+import '../features/startup/startup_gate.dart';
+
+// ======================================================
+// FASTEVER CHRISTMAS & NEW YEAR SPLASH SCREEN
+// ======================================================
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({Key? key}) : super(key: key);
+  const SplashScreen({super.key});
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
-  Timer? _navigationTimer;
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  Timer? _timer;
 
-  bool _navigated = false;
+  final controller = StartupController.instance;
 
-  static const String _configCacheKey =
-      'fastever_force_update_config';
+  late final AnimationController _festiveController;
+
+  static const Color _brandYellow = Color(0xFFFFC400);
 
   static const Duration _splashDuration =
       Duration(seconds: 4);
 
-  static const Duration _firestoreTimeout =
-      Duration(seconds: 10);
+  bool _navigated = false;
+
+  // Set false after the festive season.
+  static const bool _enableFestiveTheme = true;
 
   @override
   void initState() {
     super.initState();
 
-    _startNavigationTimer();
-  }
-
-  void _startNavigationTimer() {
-    _navigationTimer?.cancel();
-
-    _navigationTimer = Timer(
-      _splashDuration,
-      _navigateNext,
+    // Lightweight animation controller.
+    _festiveController = AnimationController(
+      vsync: this,
+      duration: _splashDuration,
     );
-  }
 
-  // --------------------------------------------------
-  // FORCE UPDATE CONFIGURATION
-  // --------------------------------------------------
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
 
-  Future<Map<String, dynamic>?> _getUpdateConfiguration() async {
-    final prefs = await SharedPreferences.getInstance();
+      // Respect device accessibility settings.
+      final reduceMotion =
+          MediaQuery.disableAnimationsOf(context);
 
-    // First try to get the latest configuration from Firebase.
-    try {
-      final firestore = FirebaseFirestore.instance;
-
-      debugPrint(
-        'FASTever Firebase project: '
-        '${firestore.app.options.projectId}',
-      );
-
-      debugPrint(
-        'FASTever Firestore database: '
-        '${firestore.databaseId}',
-      );
-
-      // IMPORTANT:
-      // Preserve the existing document ID.
-      // It contains one leading space.
-      final doc = await firestore
-          .collection('app_config')
-          .doc(' customer_app')
-          .get(
-            const GetOptions(source: Source.server),
-          )
-          .timeout(_firestoreTimeout);
-
-      if (doc.exists && doc.data() != null) {
-        final data = doc.data()!;
-
-        // Cache the last successful server configuration.
-        try {
-          await prefs.setString(
-            _configCacheKey,
-            jsonEncode(data),
-          );
-
-          debugPrint(
-            'FASTever: Update configuration cached.',
-          );
-        } catch (e) {
-          debugPrint(
-            'FASTever cache save error: $e',
-          );
-        }
-
-        debugPrint(
-          'FASTever: Latest server configuration loaded.',
-        );
-
-        return data;
+      if (_enableFestiveTheme && !reduceMotion) {
+        _festiveController.forward();
       }
 
-      debugPrint(
-        'FASTever: Update configuration document not found.',
-      );
-    } catch (e) {
-      debugPrint(
-        'FASTever: Server update check failed: $e',
-      );
-    }
-
-    // ------------------------------------------------
-    // FALLBACK TO LAST SUCCESSFUL CONFIGURATION
-    // ------------------------------------------------
-
-    try {
-      final cachedData = prefs.getString(
-        _configCacheKey,
+      // Start the four-second navigation timer.
+      _timer = Timer(
+        _splashDuration,
+        _navigateNext,
       );
 
-      if (cachedData != null && cachedData.isNotEmpty) {
-        final decoded = jsonDecode(cachedData);
+      // Independent asynchronous startup checks.
+      unawaited(controller.refreshUpdate());
 
-        if (decoded is Map) {
-          debugPrint(
-            'FASTever: Using cached update configuration.',
-          );
-
-          return Map<String, dynamic>.from(decoded);
-        }
-      }
-    } catch (e) {
-      debugPrint(
-        'FASTever: Cached configuration error: $e',
+      unawaited(
+        controller.prepareProfile(fresh: true),
       );
-    }
-
-    // No cached configuration means we cannot confirm
-    // that an update is mandatory.
-    // Allow the customer to continue into the application.
-
-    debugPrint(
-      'FASTever: No update configuration available. '
-      'Allowing application startup.',
-    );
-
-    return null;
+    });
   }
 
-  // --------------------------------------------------
-  // FORCE UPDATE CHECK
-  // --------------------------------------------------
-
-  Future<Widget?> _checkForceUpdate() async {
-    int currentBuild = 0;
-
-    try {
-      final info = await PackageInfo.fromPlatform()
-          .timeout(const Duration(seconds: 8));
-
-      currentBuild = int.tryParse(info.buildNumber) ?? 0;
-
-      debugPrint(
-        'FASTever installed build: $currentBuild',
-      );
-    } catch (e) {
-      debugPrint(
-        'FASTever package information error: $e',
-      );
-
-      // Do not incorrectly block customers when
-      // package information cannot be retrieved.
-      return null;
-    }
-
-    final data = await _getUpdateConfiguration();
-
-    if (data == null) {
-      return null;
-    }
-
-    final bool forceUpdate =
-        data['forceUpdate'] == true;
-
-    final dynamic minimumBuildValue = Platform.isIOS
-        ? data['iosMinimumBuildNumber']
-        : data['androidMinimumBuildNumber'];
-
-    final int minimumBuildNumber =
-        minimumBuildValue is num
-            ? minimumBuildValue.toInt()
-            : int.tryParse(
-                  minimumBuildValue?.toString() ?? '',
-                ) ??
-                0;
-
-    debugPrint(
-      'FASTever forceUpdate: $forceUpdate',
-    );
-
-    debugPrint(
-      'FASTever minimum required build: '
-      '$minimumBuildNumber',
-    );
-
-    if (forceUpdate &&
-        minimumBuildNumber > 0 &&
-        currentBuild < minimumBuildNumber) {
-      debugPrint(
-        'FASTever: MANDATORY UPDATE REQUIRED.',
-      );
-
-      return ForceUpdateScreen(
-        title: data['updateTitle']?.toString() ??
-            'Update Required',
-        message: data['updateMessage']?.toString() ??
-            'Please update FASTever to continue.',
-        playStoreUrl:
-            data['playStoreUrl']?.toString() ?? '',
-        appStoreUrl:
-            data['appStoreUrl']?.toString() ?? '',
-      );
-    }
-
-    debugPrint(
-      'FASTever: App version accepted.',
-    );
-
-    return null;
-  }
-
-  // --------------------------------------------------
+  // ====================================================
   // NAVIGATION
-  // --------------------------------------------------
+  // ====================================================
 
-  Future<void> _navigateNext() async {
-    if (_navigated || !mounted) return;
+  void _navigateNext() {
+    if (!mounted || _navigated) return;
 
     _navigated = true;
 
-    _navigationTimer?.cancel();
+    _timer?.cancel();
 
-    Widget? updateScreen;
+    _festiveController.stop();
 
-    try {
-      updateScreen = await _checkForceUpdate();
-    } catch (e, stackTrace) {
-      debugPrint(
-        'FASTever update check unexpected error: $e',
-      );
-
-      debugPrint('$stackTrace');
-
-      // Do not permanently block app startup
-      // because of a temporary update-check error.
-      updateScreen = null;
-    }
-
-    if (!mounted) return;
-
-    // Mandatory update screen.
-    if (updateScreen != null) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => updateScreen!,
-        ),
-      );
-
-      return;
-    }
-
-    Widget nextScreen;
-
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-
-      final prefs = await SharedPreferences.getInstance();
-
-      if (!mounted) return;
-
-      // Customer is not logged in.
-      if (user == null) {
-        nextScreen = const HomeScreen();
-      } else {
-        final bool isProfileComplete =
-            prefs.getBool('profile_${user.uid}') ?? false;
-
-        if (isProfileComplete) {
-          nextScreen = const HomeScreen();
-        } else {
-          try {
-            final doc = await FirebaseFirestore.instance
-                .collection('users')
-                .doc(user.uid)
-                .get()
-                .timeout(
-                  const Duration(seconds: 7),
-                );
-
-            if (!mounted) return;
-
-            if (doc.exists) {
-              final data = doc.data();
-
-              final String? name =
-                  data?['name']?.toString().trim();
-
-              if (name != null && name.isNotEmpty) {
-                try {
-                  await prefs.setBool(
-                    'profile_${user.uid}',
-                    true,
-                  );
-                } catch (e) {
-                  debugPrint(
-                    'FASTever profile cache error: $e',
-                  );
-                }
-
-                nextScreen = const HomeScreen();
-              } else {
-                nextScreen = const ProfileScreen();
-              }
-            } else {
-              nextScreen = const ProfileScreen();
-            }
-          } catch (e) {
-            debugPrint(
-              'FASTever profile check error: $e',
-            );
-
-            // Preserve the previous fallback behavior.
-            nextScreen = const HomeScreen();
-          }
-        }
-      }
-    } catch (e, stackTrace) {
-      debugPrint(
-        'FASTever navigation error: $e',
-      );
-
-      debugPrint('$stackTrace');
-
-      if (!mounted) return;
-
-      // Final fallback to avoid leaving customers
-      // stuck on the splash screen.
-      nextScreen = const HomeScreen();
-    }
-
-    if (!mounted) return;
+    controller.finishSplash();
 
     Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (_, __, ___) => nextScreen,
-        transitionsBuilder: (_, animation, __, child) {
-          return FadeTransition(
-            opacity: animation,
-            child: child,
-          );
-        },
-        transitionDuration:
-            const Duration(milliseconds: 800),
+      MaterialPageRoute(
+        builder: (_) => const StartupGate(),
       ),
     );
   }
 
-  // --------------------------------------------------
+  // ====================================================
   // DISPOSE
-  // --------------------------------------------------
+  // ====================================================
 
   @override
   void dispose() {
-    _navigationTimer?.cancel();
+    _timer?.cancel();
+    _festiveController.dispose();
+
     super.dispose();
   }
 
-  // --------------------------------------------------
-  // SPLASH UI
-  // --------------------------------------------------
+  // ====================================================
+  // ORIGINAL LOGO
+  // ====================================================
+
+  Widget _buildLogo() {
+    return RepaintBoundary(
+      child: Lottie.asset(
+        'assets/logo.json',
+        width: 400,
+        repeat: false,
+        errorBuilder: (_, __, ___) {
+          return const Text(
+            'FASTever',
+            style: TextStyle(
+              fontSize: 40,
+              fontWeight: FontWeight.w900,
+              color: Colors.black,
+              fontStyle: FontStyle.italic,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ====================================================
+  // FESTIVE GREETING
+  // ====================================================
+
+  Widget _buildFestiveGreeting() {
+    return const Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.auto_awesome_rounded,
+              color: Color(0xFF795500),
+              size: 15,
+            ),
+
+            SizedBox(width: 9),
+
+            Text(
+              'SEASON OF JOY',
+              style: TextStyle(
+                color: Color(0xFF795500),
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 3,
+              ),
+            ),
+
+            SizedBox(width: 9),
+
+            Icon(
+              Icons.auto_awesome_rounded,
+              color: Color(0xFF795500),
+              size: 15,
+            ),
+          ],
+        ),
+
+        SizedBox(height: 12),
+
+        Text(
+          'Merry Christmas',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF173F32),
+            letterSpacing: -0.5,
+          ),
+        ),
+
+        SizedBox(height: 4),
+
+        Text(
+          '& Happy New Year',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF302700),
+          ),
+        ),
+
+        SizedBox(height: 8),
+
+        Text(
+          '2 0 2 7',
+          style: TextStyle(
+            fontSize: 32,
+            fontWeight: FontWeight.w900,
+            color: Colors.black,
+            letterSpacing: 2,
+          ),
+        ),
+
+        SizedBox(height: 12),
+
+        Text(
+          'Delivering happiness, every day.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF594500),
+            letterSpacing: 0.4,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ====================================================
+  // MAIN SPLASH UI
+  // ====================================================
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFFC400),
-      body: Center(
-        child: Lottie.asset(
-          'assets/logo.json',
-          width: 400,
-          repeat: false,
-          errorBuilder: (context, error, stackTrace) {
-            debugPrint(
-              'FASTever splash animation error: $error',
-            );
+      backgroundColor: _brandYellow,
 
-            return const SizedBox.shrink();
-          },
-        ),
-      ),
-    );
-  }
-}
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
 
-// ======================================================
-// FORCE UPDATE SCREEN
-// ======================================================
+          // --------------------------------------------
+          // FESTIVE BACKGROUND
+          // --------------------------------------------
 
-class ForceUpdateScreen extends StatelessWidget {
-  final String title;
-  final String message;
-  final String playStoreUrl;
-  final String appStoreUrl;
-
-  const ForceUpdateScreen({
-    super.key,
-    required this.title,
-    required this.message,
-    required this.playStoreUrl,
-    required this.appStoreUrl,
-  });
-
-  Future<void> _openStore() async {
-    final url = Platform.isIOS
-        ? appStoreUrl
-        : playStoreUrl;
-
-    if (url.isEmpty) {
-      debugPrint(
-        'FASTever force update: Store URL is empty.',
-      );
-
-      return;
-    }
-
-    final uri = Uri.tryParse(url);
-
-    if (uri == null ||
-        (uri.scheme != 'https' &&
-            uri.scheme != 'market')) {
-      debugPrint(
-        'FASTever force update: Invalid store URL.',
-      );
-
-      return;
-    }
-
-    try {
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-
-      if (!opened) {
-        debugPrint(
-          'FASTever: Could not open application store.',
-        );
-      }
-    } catch (e) {
-      debugPrint(
-        'FASTever store opening error: $e',
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFFFC400),
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.system_update_alt,
-                      size: 70,
-                      color: Colors.black,
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        color: Colors.black54,
-                      ),
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    ElevatedButton(
-                      onPressed: _openStore,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.black,
-                        foregroundColor:
-                            const Color(0xFFFFC400),
-                        minimumSize: const Size(
-                          double.infinity,
-                          52,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text(
-                        'Update Now',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
+          if (_enableFestiveTheme)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _FestiveBackgroundPainter(),
+                  ),
                 ),
               ),
             ),
+
+          // --------------------------------------------
+          // ANIMATED SNOW & SPARKLES
+          // --------------------------------------------
+
+          if (_enableFestiveTheme)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _FestiveParticlesPainter(
+                      animation: _festiveController,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // --------------------------------------------
+          // ORIGINAL FASTEVER LOGO
+          // --------------------------------------------
+
+          Center(
+            child: _buildLogo(),
           ),
-        ),
+
+          // --------------------------------------------
+          // CHRISTMAS & NEW YEAR GREETING
+          // --------------------------------------------
+
+          if (_enableFestiveTheme)
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Avoid overlap on short displays.
+                  if (constraints.maxHeight < 420) {
+                    return const SizedBox.shrink();
+                  }
+
+                  return Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: 20,
+                        right: 20,
+                        bottom: constraints.maxHeight * 0.055,
+                      ),
+                      child: FadeTransition(
+                        opacity: Tween<double>(
+                          begin: 0.75,
+                          end: 1.0,
+                        ).animate(
+                          CurvedAnimation(
+                            parent: _festiveController,
+                            curve: const Interval(
+                              0.0,
+                              0.5,
+                              curve: Curves.easeOut,
+                            ),
+                          ),
+                        ),
+                        child: _buildFestiveGreeting(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
 // ======================================================
-// FORCE UPDATE CHECK FALLBACK SCREEN
+// STATIC FESTIVE BACKGROUND
 // ======================================================
 
-class ForceUpdateCheckErrorScreen extends StatelessWidget {
-  const ForceUpdateCheckErrorScreen({super.key});
+class _FestiveBackgroundPainter extends CustomPainter {
+  static const Color _darkGreen = Color(0xFF174D36);
+
+  static const Color _christmasRed = Color(0xFFB92732);
+
+  static const Color _gold = Color(0xFFFFE49A);
 
   @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFFFC400),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.wifi_off_rounded,
-                  size: 70,
-                  color: Colors.black,
-                ),
+  void paint(Canvas canvas, Size size) {
+    _drawCornerGlow(canvas, size);
 
-                const SizedBox(height: 20),
+    _drawLightString(canvas, size);
 
-                const Text(
-                  'Unable to Check App Version',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+    _drawOrnament(
+      canvas,
+      x: size.width * 0.09,
+      y: 94,
+      radius: 15,
+      color: _christmasRed,
+    );
 
-                const SizedBox(height: 12),
+    _drawOrnament(
+      canvas,
+      x: size.width * 0.21,
+      y: 61,
+      radius: 10,
+      color: _darkGreen,
+    );
 
-                const Text(
-                  'Please check your internet connection '
-                  'and try again.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15),
-                ),
+    _drawOrnament(
+      canvas,
+      x: size.width * 0.79,
+      y: 61,
+      radius: 10,
+      color: _darkGreen,
+    );
 
-                const SizedBox(height: 24),
+    _drawOrnament(
+      canvas,
+      x: size.width * 0.91,
+      y: 94,
+      radius: 15,
+      color: _christmasRed,
+    );
 
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => const SplashScreen(),
-                      ),
-                    );
-                  },
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
+    _drawPineBranch(
+      canvas,
+      Offset(0, 0),
+      1,
+    );
+
+    _drawPineBranch(
+      canvas,
+      Offset(size.width, 0),
+      -1,
+    );
+
+    _drawBottomStars(canvas, size);
+  }
+
+  // ====================================================
+  // SOFT FESTIVE GLOW
+  // ====================================================
+
+  void _drawCornerGlow(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..shader = const RadialGradient(
+        colors: [
+          Color(0x55FFFFFF),
+          Color(0x00FFFFFF),
+        ],
+      ).createShader(
+        Rect.fromCircle(
+          center: Offset(
+            size.width / 2,
+            size.height * 0.12,
           ),
+          radius: size.width * 0.65,
         ),
-      ),
+      );
+
+    canvas.drawRect(
+      Offset.zero & size,
+      paint,
     );
   }
+
+  // ====================================================
+  // CHRISTMAS LIGHT STRING
+  // ====================================================
+
+  void _drawLightString(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 10)
+      ..quadraticBezierTo(
+        size.width / 2,
+        90,
+        size.width,
+        10,
+      );
+
+    final wirePaint = Paint()
+      ..color = const Color(0x884D562B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+
+    canvas.drawPath(path, wirePaint);
+
+    const colors = [
+      Color(0xFFFFF5D6),
+      Color(0xFFB92732),
+      Color(0xFF28704A),
+      Color(0xFFFFFFFF),
+    ];
+
+    final bulbPaint = Paint();
+
+    const count = 15;
+
+    for (int i = 0; i < count; i++) {
+      final t = i / (count - 1);
+
+      final x = size.width * t;
+
+      final y = 10 + 160 * t * (1 - t);
+
+      final center = Offset(x, y + 5);
+
+      bulbPaint.color = colors[i % colors.length]
+          .withOpacity(0.18);
+
+      canvas.drawCircle(
+        center,
+        7,
+        bulbPaint,
+      );
+
+      bulbPaint.color = colors[i % colors.length];
+
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: center,
+          width: 5,
+          height: 8,
+        ),
+        bulbPaint,
+      );
+    }
+  }
+
+  // ====================================================
+  // HANGING CHRISTMAS ORNAMENTS
+  // ====================================================
+
+  void _drawOrnament(
+    Canvas canvas, {
+    required double x,
+    required double y,
+    required double radius,
+    required Color color,
+  }) {
+    final paint = Paint()
+      ..color = const Color(0xAA795500)
+      ..strokeWidth = 1;
+
+    canvas.drawLine(
+      Offset(x, 0),
+      Offset(x, y - radius),
+      paint,
+    );
+
+    final center = Offset(x, y);
+
+    paint.shader = RadialGradient(
+      center: const Alignment(-0.4, -0.5),
+      colors: [
+        Color.lerp(color, Colors.white, 0.4)!,
+        color,
+        Color.lerp(color, Colors.black, 0.2)!,
+      ],
+    ).createShader(
+      Rect.fromCircle(
+        center: center,
+        radius: radius,
+      ),
+    );
+
+    canvas.drawCircle(
+      center,
+      radius,
+      paint,
+    );
+
+    paint.shader = null;
+
+    paint.color = _gold;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(x, y - radius - 2),
+          width: radius * 0.65,
+          height: 5,
+        ),
+        const Radius.circular(1.5),
+      ),
+      paint,
+    );
+
+    paint.color = Colors.white.withOpacity(0.45);
+
+    canvas.drawCircle(
+      Offset(
+        x - radius * 0.3,
+        y - radius * 0.35,
+      ),
+      radius * 0.18,
+      paint,
+    );
+
+    paint.color = _gold.withOpacity(0.75);
+
+    paint.strokeWidth = 1;
+
+    canvas.drawLine(
+      Offset(x - radius * 0.75, y + 2),
+      Offset(x + radius * 0.75, y + 2),
+      paint,
+    );
+  }
+
+  // ====================================================
+  // CHRISTMAS PINE BRANCHES
+  // ====================================================
+
+  void _drawPineBranch(
+    Canvas canvas,
+    Offset origin,
+    double direction,
+  ) {
+    final paint = Paint()
+      ..color = _darkGreen
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+
+    final end = Offset(
+      origin.dx + 70 * direction,
+      origin.dy + 23,
+    );
+
+    canvas.drawLine(origin, end, paint);
+
+    for (int i = 0; i < 12; i++) {
+      final t = i / 12;
+
+      final base = Offset.lerp(
+        origin,
+        end,
+        t,
+      )!;
+
+      final length = 19 * (1 - t) + 5;
+
+      paint.color = i.isEven
+          ? const Color(0xFF174D36)
+          : const Color(0xFF32764D);
+
+      canvas.drawLine(
+        base,
+        Offset(
+          base.dx - length * direction,
+          base.dy + length,
+        ),
+        paint,
+      );
+
+      canvas.drawLine(
+        base,
+        Offset(
+          base.dx + length * direction * 0.3,
+          base.dy - length * 0.7,
+        ),
+        paint,
+      );
+    }
+
+    paint.color = _christmasRed;
+
+    canvas.drawCircle(
+      Offset(
+        origin.dx + 20 * direction,
+        origin.dy + 20,
+      ),
+      3.5,
+      paint,
+    );
+
+    canvas.drawCircle(
+      Offset(
+        origin.dx + 27 * direction,
+        origin.dy + 24,
+      ),
+      3,
+      paint,
+    );
+  }
+
+  // ====================================================
+  // BOTTOM DECORATIVE STARS
+  // ====================================================
+
+  void _drawBottomStars(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withOpacity(0.65);
+
+    final positions = [
+      Offset(size.width * 0.08, size.height * 0.83),
+      Offset(size.width * 0.14, size.height * 0.94),
+      Offset(size.width * 0.90, size.height * 0.84),
+      Offset(size.width * 0.85, size.height * 0.95),
+    ];
+
+    for (int i = 0; i < positions.length; i++) {
+      _drawStar(
+        canvas,
+        positions[i],
+        i.isEven ? 6 : 4,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(
+    covariant _FestiveBackgroundPainter oldDelegate,
+  ) {
+    return false;
+  }
+}
+
+// ======================================================
+// LIGHTWEIGHT FESTIVE PARTICLE MODEL
+// ======================================================
+
+class _FestiveParticle {
+  final double x;
+  final double y;
+  final double size;
+  final double speed;
+  final double phase;
+
+  const _FestiveParticle({
+    required this.x,
+    required this.y,
+    required this.size,
+    required this.speed,
+    required this.phase,
+  });
+}
+
+// ======================================================
+// ANIMATED SNOW, SPARKLES & CONFETTI
+// ======================================================
+
+class _FestiveParticlesPainter extends CustomPainter {
+  final Animation<double> animation;
+
+  _FestiveParticlesPainter({
+    required this.animation,
+  }) : super(repaint: animation);
+
+  // Generate particles only once.
+  // No random generation during animation frames.
+
+  static final List<_FestiveParticle> _snowParticles =
+      _generateParticles(28, 27);
+
+  static final List<_FestiveParticle> _sparkleParticles =
+      _generateParticles(10, 45);
+
+  static final List<_FestiveParticle> _confettiParticles =
+      _generateParticles(12, 81);
+
+  static List<_FestiveParticle> _generateParticles(
+    int count,
+    int seed,
+  ) {
+    final random = math.Random(seed);
+
+    return List.generate(
+      count,
+      (_) => _FestiveParticle(
+        x: random.nextDouble(),
+        y: random.nextDouble(),
+        size: 1.2 + random.nextDouble() * 2.4,
+        speed: 0.08 + random.nextDouble() * 0.18,
+        phase: random.nextDouble() * math.pi * 2,
+      ),
+      growable: false,
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = animation.value;
+
+    final paint = Paint()
+      ..isAntiAlias = true;
+
+    _drawSnow(
+      canvas,
+      size,
+      progress,
+      paint,
+    );
+
+    _drawSparkles(
+      canvas,
+      size,
+      progress,
+      paint,
+    );
+
+    _drawConfetti(
+      canvas,
+      size,
+      progress,
+      paint,
+    );
+  }
+
+  // ====================================================
+  // KEEP LOGO AREA CLEAN
+  // ====================================================
+
+  bool _insideLogoArea(
+    double x,
+    double y,
+    Size size,
+  ) {
+    return x > size.width * 0.12 &&
+        x < size.width * 0.88 &&
+        y > size.height * 0.30 &&
+        y < size.height * 0.65;
+  }
+
+  // ====================================================
+  // FALLING SNOW
+  // ====================================================
+
+  void _drawSnow(
+    Canvas canvas,
+    Size size,
+    double progress,
+    Paint paint,
+  ) {
+    for (final particle in _snowParticles) {
+      final x = (
+        particle.x * size.width +
+        math.sin(
+          progress * math.pi * 2 + particle.phase,
+        ) * 12
+      ) % size.width;
+
+      final y = (
+        particle.y + progress * particle.speed
+      ) % 1.0 * size.height;
+
+      if (_insideLogoArea(x, y, size)) {
+        continue;
+      }
+
+      paint.color = Colors.white.withOpacity(
+        0.40 + particle.size * 0.10,
+      );
+
+      canvas.drawCircle(
+        Offset(x, y),
+        particle.size,
+        paint,
+      );
+    }
+  }
+
+  // ====================================================
+  // TWINKLING FESTIVE STARS
+  // ====================================================
+
+  void _drawSparkles(
+    Canvas canvas,
+    Size size,
+    double progress,
+    Paint paint,
+  ) {
+    for (final particle in _sparkleParticles) {
+      final x = particle.x * size.width;
+
+      final y = particle.y * size.height;
+
+      if (_insideLogoArea(x, y, size)) {
+        continue;
+      }
+
+      final twinkle = (
+        math.sin(
+          progress * math.pi * 4 + particle.phase,
+        ) + 1
+      ) / 2;
+
+      paint.color = Colors.white.withOpacity(
+        0.20 + twinkle * 0.65,
+      );
+
+      _drawStar(
+        canvas,
+        Offset(x, y),
+        particle.size + twinkle * 2,
+        paint,
+      );
+    }
+  }
+
+  // ====================================================
+  // SUBTLE NEW YEAR CONFETTI
+  // ====================================================
+
+  void _drawConfetti(
+    Canvas canvas,
+    Size size,
+    double progress,
+    Paint paint,
+  ) {
+    const colors = [
+      Color(0xFFB92732),
+      Color(0xFF174D36),
+      Color(0xFFFFF1BC),
+      Color(0xFFFFFFFF),
+    ];
+
+    for (
+      int i = 0;
+      i < _confettiParticles.length;
+      i++
+    ) {
+      final particle = _confettiParticles[i];
+
+      // Confetti remains near the screen edges.
+
+      final leftSide = i.isEven;
+
+      final x = leftSide
+          ? particle.x * size.width * 0.13
+          : size.width -
+              particle.x * size.width * 0.13;
+
+      final y = (
+        particle.y +
+        progress * particle.speed * 1.5
+      ) % 1.0 * size.height;
+
+      final rotation =
+          particle.phase + progress * math.pi * 2;
+
+      paint.color = colors[i % colors.length]
+          .withOpacity(0.65);
+
+      canvas.save();
+
+      canvas.translate(x, y);
+
+      canvas.rotate(rotation);
+
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: particle.size,
+            height: particle.size * 2,
+          ),
+          const Radius.circular(1),
+        ),
+        paint,
+      );
+
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(
+    covariant _FestiveParticlesPainter oldDelegate,
+  ) {
+    return oldDelegate.animation != animation;
+  }
+}
+
+// ======================================================
+// SHARED FOUR-POINT STAR
+// ======================================================
+
+void _drawStar(
+  Canvas canvas,
+  Offset center,
+  double radius,
+  Paint paint,
+) {
+  final innerRadius = radius * 0.25;
+
+  final path = Path()
+    ..moveTo(center.dx, center.dy - radius)
+    ..lineTo(
+      center.dx + innerRadius,
+      center.dy - innerRadius,
+    )
+    ..lineTo(center.dx + radius, center.dy)
+    ..lineTo(
+      center.dx + innerRadius,
+      center.dy + innerRadius,
+    )
+    ..lineTo(center.dx, center.dy + radius)
+    ..lineTo(
+      center.dx - innerRadius,
+      center.dy + innerRadius,
+    )
+    ..lineTo(center.dx - radius, center.dy)
+    ..lineTo(
+      center.dx - innerRadius,
+      center.dy - innerRadius,
+    )
+    ..close();
+
+  canvas.drawPath(path, paint);
 }

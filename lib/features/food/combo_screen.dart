@@ -4,7 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:provider/provider.dart';
 
-// ✅ IMPORT AUTH GUARD
+// âœ… IMPORT AUTH GUARD
 import 'package:fastevergo_v1/utils/auth_guards.dart';
 import '../food/cart/cart_provider.dart';
 import '../food/cart/cart_bar.dart';
@@ -40,7 +40,7 @@ class _ComboScreenState extends State<ComboScreen>
   @override
   void initState() {
     super.initState();
-    // ✅ Setup background animation loop for pulsing card outlines
+    // âœ… Setup background animation loop for pulsing card outlines
     _blinkController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
@@ -88,7 +88,7 @@ class _ComboScreenState extends State<ComboScreen>
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collectionGroup('menu')
-                .where('tags', arrayContains: 'combo_deals')
+                .where('tags', arrayContainsAny: ['combo_deals', 'bigdeal'])
                 .snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
@@ -163,7 +163,7 @@ class _ComboScreenState extends State<ComboScreen>
                       data['restaurantName'] ?? 'Unknown Restaurant';
 
                   final double price = parseDouble(data['price']);
-                  // ✅ Read 'mrp' field directly from database setup
+                  // âœ… Read 'mrp' field directly from database setup
                   final double mrp = parseDouble(
                     data['mrp'] ?? data['promoOfferPrice'] ?? price,
                   );
@@ -203,7 +203,7 @@ class _ComboScreenState extends State<ComboScreen>
             },
           ),
 
-          /// 🛒 Bottom Cart Bar
+          /// ðŸ›’ Bottom Cart Bar
           const Positioned(bottom: 0, left: 0, right: 0, child: CartBar()),
         ],
       ),
@@ -241,7 +241,20 @@ class ComboCard extends StatelessWidget {
     required this.pulseValue,
   });
 
-  // ✅ Maps priority parameters to target colors smoothly
+  // Combo Deals and Big Deals are limited to one of each item per cart.
+  void _showOfferQuantityHint(BuildContext context) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Special Offer Limit! Only 1 quantity of this offer item is allowed per order.'),
+        duration: Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  // âœ… Maps priority parameters to target colors smoothly
   Color _getPriorityBlinkColor(String priority) {
     switch (priority.toLowerCase()) {
       case 'high':
@@ -269,7 +282,7 @@ class ComboCard extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      // ✅ Dynamic pulsing layout wrappers for promotional priorities
+      // âœ… Dynamic pulsing layout wrappers for promotional priorities
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -364,7 +377,7 @@ class ComboCard extends StatelessWidget {
                       ),
                       child: Text(
                         isMegaOffer
-                            ? "🔥 $discountPercent% OFF"
+                            ? "ðŸ”¥ $discountPercent% OFF"
                             : "$discountPercent% OFF",
                         style: const TextStyle(
                           color: Colors.white,
@@ -416,7 +429,7 @@ class ComboCard extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: Text(
-                              "₹${mrp.toStringAsFixed(0)}",
+                              "â‚¹${mrp.toStringAsFixed(0)}",
                               style: TextStyle(
                                 color: Colors.grey.shade500,
                                 fontSize: 12,
@@ -427,7 +440,7 @@ class ComboCard extends StatelessWidget {
                             ),
                           ),
                         Text(
-                          "₹${price.toStringAsFixed(0)}",
+                          "â‚¹${price.toStringAsFixed(0)}",
                           style: const TextStyle(
                             color: Color(0xFF2E7D32),
                             fontSize: 15,
@@ -437,7 +450,7 @@ class ComboCard extends StatelessWidget {
                       ],
                     ),
 
-                    // 🔴 OPTIONAL RED DESCRIPTION
+                    // ðŸ”´ OPTIONAL RED DESCRIPTION
                     if (description != null &&
                         description!.trim().isNotEmpty) ...[
                       const SizedBox(height: 4),
@@ -530,6 +543,11 @@ class ComboCard extends StatelessWidget {
                                         "Please login to update cart",
                                       ))
                                         return;
+                                      // Do not disable the + button: show a hint instead.
+                                      if (cartProvider.getQuantity(id) >= 1) {
+                                        _showOfferQuantityHint(context);
+                                        return;
+                                      }
                                       if (quantity >= stockAvailable) {
                                         ScaffoldMessenger.of(
                                           context,
@@ -580,6 +598,11 @@ class ComboCard extends StatelessWidget {
                                   "Please login to add combo deals",
                                 ))
                                   return;
+                                // Recheck the live cart before adding.
+                                if (cartProvider.getQuantity(id) >= 1) {
+                                  _showOfferQuantityHint(context);
+                                  return;
+                                }
                                 cartProvider.addItem(
                                   id: id,
                                   name: comboName,
@@ -677,7 +700,7 @@ class ComboShimmerCard extends StatelessWidget {
 }
 
 // ==========================================
-// 🍕 EXPANDABLE RED DESCRIPTION COMPONENT
+// ðŸ• EXPANDABLE RED DESCRIPTION COMPONENT
 // ==========================================
 class _ExpandableItemDescription extends StatefulWidget {
   final String text;

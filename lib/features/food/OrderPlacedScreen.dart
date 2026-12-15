@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lottie/lottie.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -22,10 +23,10 @@ class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
   bool hasOrderRun = false;
   bool _orderFailed = false;
 
-  static const Color _primaryDark = Color(0xFF111827);
-  static const Color _accentOrange = Color(0xFFFF6B00);
+  static const Color _primaryDark = Color(0xFF381421);
+  static const Color _accentOrange = Color(0xFF742C40);
   static const Color _successGreen = Color(0xFF16A34A);
-  static const Color _bgColor = Color(0xFFF8FAFC);
+  static const Color _bgColor = Color(0xFFF8F5F6);
 
   @override
   void initState() {
@@ -439,7 +440,7 @@ class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
     Color valueColor = isTotal ? _primaryDark : const Color(0xFF1E293B);
 
     if (value is num) {
-      valueText = '\u20B9${value.abs().toStringAsFixed(2)}';
+      valueText = '\u20B9${value.abs().ceil().toString()}';
       if (value < 0) {
         valueColor = _successGreen;
         valueText = '- $valueText';
@@ -538,29 +539,31 @@ class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
     );
   }
 
+  Widget _sectionTitle(IconData icon, String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Row(children: [Icon(icon, color: _accentOrange, size: 21),
+      const SizedBox(width: 10), Expanded(child: Text(label, style: const TextStyle(
+        fontSize: 17, fontWeight: FontWeight.w800, color: _primaryDark))) ]),
+  );
+
+  Widget _action(String label, IconData icon, VoidCallback? action) => SizedBox(
+    width: double.infinity, height: 54,
+    child: ElevatedButton.icon(onPressed: action, icon: Icon(icon), label: Text(label),
+      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFC400),
+        foregroundColor: _primaryDark, elevation: 0,
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)))),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final instructions = widget.orderData['deliveryInstructions'] ?? "";
-    final items = (widget.orderData['items'] as List?) ?? [];
-    final subtotal =
-        double.tryParse(widget.orderData['subtotal'].toString()) ?? 0.0;
-    final deliveryFee =
-        double.tryParse(widget.orderData['deliveryFee'].toString()) ?? 0.0;
-    final platformFee =
-        double.tryParse(widget.orderData['platformFee'].toString()) ?? 0.0;
-    final discount =
-        double.tryParse(widget.orderData['discount'].toString()) ?? 0.0;
-    final total = double.tryParse(widget.orderData['total'].toString()) ?? 0.0;
-    final tipAmount = _asDouble(widget.orderData['tipAmount']);
-
-    final latitude = widget.orderData['deliveryLatitude'];
-    final longitude = widget.orderData['deliveryLongitude'];
-
-    String addressDisplay = widget.orderData['address'] ?? 'N/A';
-    if (latitude != null && longitude != null) {
-      addressDisplay += "\n($latitude, $longitude)";
-    }
-
+    final data = widget.orderData;
+    final items = (data['items'] as List?) ?? [];
+    final total = _asDouble(data['total']);
+    final tip = _asDouble(data['tipAmount']);
+    final discount = _asDouble(data['discount']);
+    final instructions = (data['deliveryInstructions'] ?? '').toString().trim();
+    final success = !isLoading && !_orderFailed && orderId != null;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -568,315 +571,104 @@ class _OrderPlacedScreenState extends State<OrderPlacedScreen> {
       },
       child: Scaffold(
         backgroundColor: _bgColor,
-        appBar: AppBar(
-          title: const Text(
-            "Order Status",
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              color: _primaryDark,
-            ),
-          ),
-          centerTitle: true,
-          backgroundColor: Colors.white,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(
-              Icons.arrow_back_ios_new_rounded,
-              color: _primaryDark,
-              size: 20,
-            ),
-            onPressed: _navigateToHome,
-          ),
-        ),
-        body: _orderFailed
-            ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.error_outline, size: 56, color: Colors.redAccent),
-                const SizedBox(height: 12),
-                const Text('Order could not be placed'),
-                const SizedBox(height: 12),
-                ElevatedButton(onPressed: _placeOrder, child: const Text('Try Again')),
-              ]))
-            : isLoading
-            ? const Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    CircularProgressIndicator(color: _accentOrange),
-                    SizedBox(height: 16),
-                    Text(
-                      "Securing your order...",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: _primaryDark,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 24,
-                ),
-                child: Column(
-                  children: [
-                    // SUCCESS HERO HEADER
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            _successGreen.withOpacity(0.08),
-                            Colors.white,
-                          ],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(
-                          color: _successGreen.withOpacity(0.2),
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          SizedBox(
-                            width: 140,
-                            height: 140,
-                            child: Lottie.asset(
-                              'assets/animations/order_success.json',
-                              repeat: false,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.check_circle_rounded,
-                                color: _successGreen,
-                                size: 100,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            "Order Placed!",
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900,
-                              color: _primaryDark,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            "Your meal is being prepared with care",
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          if (orderId != null) ...[
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _primaryDark,
-                                borderRadius: BorderRadius.circular(30),
-                              ),
-                              child: Text(
-                                "ID: $orderId",
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // ORDER SUMMARY CARD
-                    _buildCardContainer(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: const [
-                              Icon(
-                                Icons.restaurant_menu_rounded,
-                                color: _accentOrange,
-                                size: 20,
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                "Order Items",
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: _primaryDark,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          ListView.separated(
-                            shrinkWrap: true,
-                            physics:
-                                const ScrollPhysics(), // Ã°Å¸â€˜Ë† FIX: Uses valid ScrollPhysics()
-                            itemCount: items.length,
-                            separatorBuilder: (_, __) => const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8.0),
-                              child: Divider(
-                                height: 1,
-                                color: Color(0xFFF1F5F9),
-                              ),
-                            ),
-                            itemBuilder: (context, index) {
-                              final item = items[index] as Map<String, dynamic>;
-                              final name = item['name'] ?? 'Item';
-                              final qty = item['quantity'] ?? 1;
-                              final price =
-                                  double.tryParse(item['price'].toString()) ??
-                                  0.0;
-                              return Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _primaryDark.withOpacity(0.06),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      "${qty}x",
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                        color: _primaryDark,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      name,
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: _primaryDark,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  Text(
-                                    "\u20B9${(price * qty).toStringAsFixed(2)}",
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: _primaryDark,
-                                    ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16.0),
-                            child: Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          _buildBillRow("Subtotal", subtotal),
-                          _buildBillRow("Delivery Fee", deliveryFee),
-                          _buildBillRow("Platform Fee", platformFee),
-                          if (discount > 0)
-                            _buildBillRow("Discount", -discount),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8.0),
-                            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
-                          ),
-                          _buildBillRow("Total Amount", total, isTotal: true),
-                        ],
-                      ),
-                    ),
-
-                    // FULFILLMENT DETAILS CARD
-                    _buildCardContainer(
-                      child: Column(
-                        children: [
-                          _buildInfoSection(
-                            Icons.location_on_rounded,
-                            "DELIVERY LOCATION",
-                            addressDisplay,
-                          ),
-                          if (instructions.isNotEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 14.0),
-                              child: Divider(
-                                height: 1,
-                                color: Color(0xFFF1F5F9),
-                              ),
-                            ),
-                            _buildInfoSection(
-                              Icons.note_alt_rounded,
-                              "DELIVERY INSTRUCTIONS",
-                              instructions,
-                            ),
-                          ],
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 14.0),
-                            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
-                          ),
-                          _buildInfoSection(
-                            Icons.payments_rounded,
-                            "PAYMENT METHOD",
-                            widget.orderData['payment'] ?? 'N/A',
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // NAVIGATION ACTIONS
-                    SizedBox(
-                      width: double.infinity,
-                      height: 54,
-                      child: ElevatedButton.icon(
-                        onPressed: _navigateToHome,
-                        icon: const Icon(Icons.home_rounded, size: 20),
-                        label: const Text(
-                          "Back to Home",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _primaryDark,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+        appBar: AppBar(backgroundColor: _primaryDark, foregroundColor: Colors.white,
+          elevation: 0, centerTitle: true, title: const Text('Order confirmation',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          leading: IconButton(onPressed: isLoading ? null : _navigateToHome,
+            icon: const Icon(Icons.arrow_back_rounded))),
+        bottomNavigationBar: success ? SafeArea(top: false, child: Container(
+          color: Colors.white, padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: _action('Continue exploring', Icons.arrow_forward_rounded, _navigateToHome),
+        )) : null,
+        body: !success ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+          child: _buildCardContainer(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (isLoading) const CircularProgressIndicator(color: _accentOrange)
+            else const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 56),
+            const SizedBox(height: 20),
+            Text(isLoading ? 'Placing your order' : 'Order could not be placed',
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 22,
+                fontWeight: FontWeight.w800, color: _primaryDark)),
+            const SizedBox(height: 10),
+            Text(isLoading ? 'Please keep the app open while we save your order.' :
+              'Please check your connection and try again.', textAlign: TextAlign.center),
+            if (!isLoading) ...[const SizedBox(height: 24),
+              _action('Try again', Icons.refresh_rounded, _placeOrder)],
+          ])))) : SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(padding: const EdgeInsets.all(24), decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [_primaryDark, _accentOrange],
+                begin: Alignment.topLeft, end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(28)),
+              child: Column(children: [
+                Container(width: 112, height: 112, decoration: const BoxDecoration(
+                  color: Colors.white, shape: BoxShape.circle),
+                  child: Lottie.asset('assets/animations/order_success.json', repeat: false,
+                    errorBuilder: (_, __, ___) => const Icon(Icons.check_circle_rounded,
+                      size: 76, color: _successGreen))),
+                const SizedBox(height: 18),
+                const Text('ORDER SUCCESSFUL', style: TextStyle(color: Color(0xFFFFD68A),
+                  fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text('Thank you for ordering!', textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                const Text('Your order has been received. Check My Orders for live updates.',
+                  textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFF4DFE5), height: 1.5)),
+                const SizedBox(height: 20),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(.12),
+                    borderRadius: BorderRadius.circular(12)),
+                  child: Row(children: [Expanded(child: Text('Order ID\n$orderId',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.5))),
+                    IconButton(tooltip: 'Copy order ID', icon: const Icon(Icons.copy_rounded,
+                      color: Colors.white, size: 19), onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: orderId!));
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order ID copied')));
+                      })])),
+              ])),
+            const SizedBox(height: 16),
+            _buildCardContainer(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _sectionTitle(Icons.receipt_long_rounded, 'Order summary'),
+              for (final raw in items) ...[
+                if (raw is Map) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(children: [
+                    Container(padding: const EdgeInsets.all(9), decoration: BoxDecoration(
+                      color: const Color(0xFFF6E9ED), borderRadius: BorderRadius.circular(10)),
+                      child: Text('${_asInt(raw['quantity'])}x', style: const TextStyle(
+                        color: _accentOrange, fontWeight: FontWeight.w800))),
+                    const SizedBox(width: 12), Expanded(child: Text((raw['name'] ?? 'Item').toString(),
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: _primaryDark))),
+                    const SizedBox(width: 8), Text('\u20B9${(_asDouble(raw['price']) * _asInt(raw['quantity'])).ceil()}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, color: _primaryDark)),
+                  ])),
+              ],
+              const Divider(height: 28),
+              _buildBillRow('Subtotal', _asDouble(data['subtotal'])),
+              _buildBillRow('Delivery fee', _asDouble(data['deliveryFee'])),
+              _buildBillRow('Platform fee', _asDouble(data['platformFee'])),
+              if (tip > 0) _buildBillRow('Delivery partner tip', tip),
+              if (discount > 0) _buildBillRow('Discount', -discount),
+              const SizedBox(height: 12),
+              Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(
+                color: const Color(0xFFFFF4D6), borderRadius: BorderRadius.circular(14)),
+                child: _buildBillRow('Order total', total, isTotal: true)),
+              const SizedBox(height: 8),
+              const Text('Amounts displayed rounded up to whole rupees.',
+                style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+            ])),
+            _buildCardContainer(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _sectionTitle(Icons.local_shipping_outlined, 'Delivery & payment'),
+              _buildInfoSection(Icons.location_on_outlined, 'Delivery address', (data['address'] ?? '').toString()),
+              if (instructions.isNotEmpty) ...[const Divider(height: 28),
+                _buildInfoSection(Icons.notes_rounded, 'Delivery instructions', instructions)],
+              const Divider(height: 28),
+              _buildInfoSection(Icons.payments_outlined, 'Payment method', (data['payment'] ?? 'COD').toString()),
+            ])),
+            const Text('Thank you for choosing FASTever', textAlign: TextAlign.center,
+              style: TextStyle(color: _accentOrange, fontWeight: FontWeight.w700)),
+          ])),
       ),
     );
   }

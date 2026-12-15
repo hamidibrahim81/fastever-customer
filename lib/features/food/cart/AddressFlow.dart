@@ -1007,31 +1007,11 @@ class _AddressScreenState extends State<AddressScreen>
                   const Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.my_location, size: 19, color: Colors.blue),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          "2. Tap Use My Current Location "
-                          "to find your current position.",
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.4,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
                       Icon(Icons.check_circle, size: 19, color: Colors.green),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          "3. When the pin points to the "
+                          "2. When the pin points to the "
                           "correct location, tap Confirm Location.",
                           style: TextStyle(
                             fontSize: 11,
@@ -1069,10 +1049,8 @@ class _AddressScreenState extends State<AddressScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
               SafeArea(child: _buildSearchBar()),
               Expanded(
                 child: Stack(
@@ -1123,14 +1101,15 @@ class _AddressScreenState extends State<AddressScreen>
                   ],
                 ),
               ),
-            ],
-          ),
-
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: _buildConfirmButton(),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.48,
+              ),
+              child: SingleChildScrollView(child: _buildConfirmButton()),
+            ),
           ),
         ],
       ),
@@ -1227,6 +1206,56 @@ class _AddressScreenState extends State<AddressScreen>
   // CURRENT LOCATION BUTTON
   // ============================================================
 
+  Widget _buildCurrentLocationHint() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF4DF),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.location_on, color: Colors.deepOrange, size: 20),
+                  SizedBox(width: 7),
+                  Expanded(child: Text(
+                    'For faster & easier delivery',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold,
+                        color: Color(0xFF9A4700)),
+                  )),
+                ],
+              ),
+              SizedBox(height: 5),
+              Text(
+                'Ordering to your current location? Tap the button below '
+                'to help our delivery partner reach you easily.',
+                style: TextStyle(fontSize: 12, height: 1.35, color: Colors.black87),
+              ),
+              SizedBox(height: 6),
+              Text(
+                '\u0D28\u0D3F\u0D19\u0D4D\u0D19\u0D7E \u0D07\u0D2A\u0D4D\u0D2A\u0D4B\u0D7E \u0D09\u0D33\u0D4D\u0D33 \u0D38\u0D4D\u0D25\u0D32\u0D24\u0D4D\u0D24\u0D47\u0D15\u0D4D\u0D15\u0D3E\u0D23\u0D4B \u0D13\u0D7C\u0D21\u0D7C \u0D1A\u0D46\u0D2F\u0D4D\u0D2F\u0D41\u0D28\u0D4D\u0D28\u0D24\u0D4D? \u0D21\u0D46\u0D32\u0D3F\u0D35\u0D31\u0D3F \u0D2A\u0D3E\u0D7C\u0D1F\u0D4D\u0D23\u0D7C\u0D15\u0D4D\u0D15\u0D4D \u0D35\u0D47\u0D17\u0D24\u0D4D\u0D24\u0D3F\u0D32\u0D41\u0D02 \u0D0E\u0D33\u0D41\u0D2A\u0D4D\u0D2A\u0D24\u0D4D\u0D24\u0D3F\u0D32\u0D41\u0D02 \u0D28\u0D3F\u0D19\u0D4D\u0D19\u0D33\u0D3F\u0D32\u0D47\u0D15\u0D4D\u0D15\u0D4D \u0D0E\u0D24\u0D4D\u0D24\u0D3E\u0D7B \u0D24\u0D3E\u0D34\u0D46\u0D2F\u0D41\u0D33\u0D4D\u0D33 \u0D2C\u0D1F\u0D4D\u0D1F\u0D7A \u0D05\u0D2E\u0D7C\u0D24\u0D4D\u0D24\u0D41\u0D15.',
+                style: TextStyle(fontSize: 13, height: 1.5, color: Colors.black87, fontFamily: 'Roboto', fontFamilyFallback: ['Noto Sans Malayalam', 'Malayalam Sangam MN']),
+                locale: Locale('ml', 'IN'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(
+          width: 26,
+          height: 13,
+          child: CustomPaint(painter: _LocationHintArrowPainter()),
+        ),
+        const SizedBox(height: 3),
+      ],
+    );
+  }
+
   Widget _buildCurrentLocationButton() {
     return OutlinedButton.icon(
       onPressed: _isGettingLocation ? null : _getCurrentLocation,
@@ -1272,6 +1301,7 @@ class _AddressScreenState extends State<AddressScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _buildCurrentLocationHint(),
           _buildCurrentLocationButton(),
 
           const SizedBox(height: 10),
@@ -1330,6 +1360,23 @@ class _AddressScreenState extends State<AddressScreen>
 // FASTEVER - ADDRESS DETAILS SCREEN
 // EXISTING FIRESTORE STRUCTURE PRESERVED
 // ============================================================
+
+class _LocationHintArrowPainter extends CustomPainter {
+  const _LocationHintArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = const Color(0xFFFFF4DF));
+  }
+
+  @override
+  bool shouldRepaint(covariant _LocationHintArrowPainter oldDelegate) => false;
+}
 
 class AddressDetailsScreen extends StatefulWidget {
   final String address;

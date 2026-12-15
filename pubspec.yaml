@@ -2,7 +2,7 @@ name: fastevergo_v1
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.5+19
+version: 1.0.6+20
 
 environment:
   sdk: ^3.8.1
@@ -41,6 +41,8 @@ dependencies:
   package_info_plus: ^9.0.1
   firebase_storage: ^12.4.10
   image_picker: ^1.2.3
+  animated_text_kit: ^4.3.0
+  phone_numbers_parser: ^9.2.5
 
 dev_dependencies:
   flutter_test:
@@ -85,6 +87,12 @@ flutter:
     - assets/images/vegspecials.jpeg
     - assets/images/seafoods.jpeg
 
+    - assets/images/pf.jpeg
+    - assets/images/oz.jpeg
+    - assets/images/cd.jpeg
+    - assets/images/u1.jpeg
+    - assets/images/veg.jpeg
+
 
 
     - assets/images/juice.jpeg
@@ -94,6 +102,11 @@ flutter:
     - assets/images/combod1.jpeg
     - assets/images/combod2.jpeg
     - assets/images/chatbot.png
+
+
+    - assets/images/pco.jpeg
+    - assets/images/pws.jpeg
+    - assets/images/per.jpeg
 
     # animations
     - assets/animations/order_success.json
@@ -141,6 +154,15 @@ flutter:
     - assets/instahub/bestcake.jpeg
     - assets/instahub/todaycakegift1.jpeg
 
+    - assets/images/cg.jpeg
+    - assets/images/ioz.jpeg
+    - assets/images/its.jpeg
+    - assets/images/i99.jpeg
+    - assets/images/i299.jpeg
+    - assets/images/iad1.jpeg
+    - assets/images/iad2.jpeg
+    - assets/images/iad3.jpeg
+
     # icons
     - assets/icons/fv.jpeg
     - assets/icons/de.jpeg
@@ -159,7 +181,12 @@ flutter:
     - assets/img/btn4.jpeg
 
     # animations / map assets
+    - assets/animations/instahub.json
+    - assets/animations/instahub2.json
     - assets/animations/waiting.json
+    - assets/animations/burger.json
+    - assets/animations/pizza.json
+    - assets/animations/christmas.json
     - assets/images/scooter_pin.png
 
     

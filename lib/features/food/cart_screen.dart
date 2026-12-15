@@ -1,6 +1,6 @@
-
 import 'package:fastevergo_v1/features/food/address/address_model.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
@@ -107,6 +107,11 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
+  static const _ink = Color(0xFF103D32);
+  static const _yellow = Color(0xFFFFC400);
+  static const _surface = Color(0xFFF5F7F6);
+  String _money(num amount) => '\u20B9${amount.toStringAsFixed(2)}';
+
   final _auth = FirebaseAuth.instance;
   final _firestore = FirebaseFirestore.instance;
 
@@ -142,6 +147,72 @@ class _CartScreenState extends State<CartScreen> {
 
   // Prevent overlapping price refresh requests.
   bool _isRefreshingPrices = false;
+
+  // Prevent rapid repeated taps while the latest offer tags are checked.
+  final Set<String> _pendingQuantityChecks = <String>{};
+
+  bool _hasOneQuantityOfferTag(Map<String, dynamic> data) {
+    final tags = data['tags'];
+    if (tags is! Iterable) return false;
+    return tags.any((tag) {
+      final value = tag.toString().trim().toLowerCase();
+      return value == 'bigdeal' || value == 'combo_deals';
+    });
+  }
+
+  Future<void> _increaseCartQuantity(CartItem item) async {
+    if (_isPlacingOrder || _isCheckingStock) return;
+    final key = '${item.restaurantId}/${item.id}';
+    if (!_pendingQuantityChecks.add(key)) return;
+    try {
+      // Always check the current tags, not a stale value from the cart.
+      final doc = await _firestore
+          .collection('restaurants')
+          .doc(item.restaurantId)
+          .collection('menu')
+          .doc(item.id)
+          .get();
+      if (!mounted) return;
+      if (!doc.exists || doc.data() == null) {
+        _showSnackBar('This item is no longer available.');
+        return;
+      }
+      final data = doc.data()!;
+      final cart = _cartProvider;
+      if (cart == null) return;
+      final currentQuantity = cart.getQuantity(item.id);
+      if (currentQuantity <= 0) return;
+      if (_hasOneQuantityOfferTag(data) && currentQuantity >= 1) {
+        _showSnackBar(
+          'Special Offer Limit! Only 1 quantity of this Big Deal or Combo Deal item is allowed per order.',
+          color: Colors.deepOrange,
+        );
+        return;
+      }
+      final stock = parseInt(data['stock']);
+      if (currentQuantity >= stock) {
+        _showSnackBar('Only $stock left in stock!');
+        return;
+      }
+      if (_isPlacingOrder || _isCheckingStock) return;
+      cart.addItem(
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        restaurantId: item.restaurantId,
+        image: item.image,
+        isInstaHub: item.isInstaHub,
+      );
+    } catch (e) {
+      debugPrint('Cart quantity validation failed: $e');
+      if (mounted) {
+        _showSnackBar('Unable to verify this item. Please try again.');
+      }
+    } finally {
+      _pendingQuantityChecks.remove(key);
+    }
+  }
+
 
   // ===============================================
   // CART PRICE REFRESH + STOCK VALIDATION
@@ -208,6 +279,7 @@ class _CartScreenState extends State<CartScreen> {
       final updatedPrices = <String, double>{};
       final unavailableItems = <String>[];
       final outOfStockItems = <String>[];
+      final offerLimitItems = <String>[];
 
       for (int i = 0; i < cartItems.length; i++) {
         final item = cartItems[i];
@@ -220,6 +292,10 @@ class _CartScreenState extends State<CartScreen> {
         }
 
         final data = doc.data()!;
+
+        if (_hasOneQuantityOfferTag(data) && item.quantity > 1) {
+          offerLimitItems.add(item.name);
+        }
 
         // Do not silently replace a price with zero if the price
         // field is missing or invalid.
@@ -293,7 +369,7 @@ class _CartScreenState extends State<CartScreen> {
 
         _showSnackBar(
           "Item prices have changed: ${changedNames.join(', ')}. Please review your updated total.",
-          color: Colors.orange,
+          color: _ink,
         );
       }
 
@@ -301,6 +377,14 @@ class _CartScreenState extends State<CartScreen> {
         _showSnackBar(
           "Some items are no longer available: ${unavailableItems.join(', ')}. Please remove them from your cart.",
           color: Colors.red,
+        );
+        return false;
+      }
+
+      if (offerLimitItems.isNotEmpty) {
+        _showSnackBar(
+          'Only 1 quantity is allowed for Big Deal and Combo Deal items: ${offerLimitItems.join(', ')}. Please reduce the quantity to 1.',
+          color: Colors.deepOrange,
         );
         return false;
       }
@@ -402,6 +486,8 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   void dispose() {
+    _cartScroll.dispose();
+    _moreBelow.dispose();
     if (_isListenerAdded && _cartProvider != null) {
       _cartProvider!.removeListener(_onCartChange);
     }
@@ -1049,31 +1135,69 @@ class _CartScreenState extends State<CartScreen> {
   // BUILD
   // ===============================================
 
+  final ScrollController _cartScroll = ScrollController();
+  final ValueNotifier<bool> _moreBelow = ValueNotifier<bool>(false);
+
+  void _updateScrollHint() {
+    if (!mounted || !_cartScroll.hasClients) return;
+    final position = _cartScroll.position;
+    if (!position.hasContentDimensions) return;
+    _moreBelow.value = position.extentAfter > 24;
+  }
+
+  void _scrollForMore() {
+    if (!_cartScroll.hasClients) return;
+    final position = _cartScroll.position;
+    final target = (position.pixels + position.viewportDimension * 0.75)
+        .clamp(0.0, position.maxScrollExtent).toDouble();
+    _cartScroll.animateTo(target,
+        duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
+  Widget _guidance(String message, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        Icon(icon, size: 17, color: _ink),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, style: const TextStyle(fontSize: 12, color: _ink))),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<FeeBreakdown>(
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: ThemeData(platform: theme.platform).textTheme,
+        primaryTextTheme: ThemeData(platform: theme.platform).primaryTextTheme,
+      ),
+      child: FutureBuilder<FeeBreakdown>(
       future: _cachedFeesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState ==
                 ConnectionState.waiting &&
-            !_isCheckingStock) {
+            !snapshot.hasData && !_isCheckingStock) {
           return const Scaffold(
             body: Center(
-              child: CircularProgressIndicator(
-                color: Colors.orange,
-              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircularProgressIndicator(color: _ink),
+                SizedBox(height: 12),
+                Text("Calculating delivery charges..."),
+              ]),
             ),
           );
         }
 
         return Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: _surface,
           appBar: AppBar(
             backgroundColor: Colors.white,
             elevation: 0,
             leading: IconButton(
               icon: const Icon(
-                Icons.arrow_back_ios,
+                Icons.arrow_back_ios_new_rounded,
                 color: Colors.black,
               ),
               onPressed: () => Navigator.pop(context),
@@ -1096,7 +1220,19 @@ class _CartScreenState extends State<CartScreen> {
               final breakdown =
                   snapshot.data ?? FeeBreakdown.zero;
 
-              return SingleChildScrollView(
+              WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollHint());
+              return NotificationListener<ScrollMetricsNotification>(
+                onNotification: (_) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollHint());
+                  return false;
+                },
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (_) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollHint());
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                controller: _cartScroll,
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16.0,
@@ -1109,6 +1245,12 @@ class _CartScreenState extends State<CartScreen> {
                       _buildOutOfRangeWarning(
                         breakdown.maxDistanceKm,
                       ),
+                    _guidance('Review your items, delivery address and payment before ordering.', Icons.info_outline),
+                    OutlinedButton.icon(
+                      onPressed: _isPlacingOrder || _isCheckingStock ? null : _showAddressSelectionScreen,
+                      icon: const Icon(Icons.location_on_outlined, color: _ink),
+                      label: Text(currentDeliveryPosition == null ? 'Select delivery address' : 'Change delivery address', style: const TextStyle(color: _ink)),
+                    ),
                     _buildSectionTitle("Cart Items"),
                     _buildCartItems(
                       cart.items.values.toList(),
@@ -1129,23 +1271,28 @@ class _CartScreenState extends State<CartScreen> {
                     ),
                     const SizedBox(height: 24),
                     _buildSectionTitle("Delivery Address"),
+                    _guidance("Check your address and phone number before ordering.", Icons.location_on_outlined),
                     _buildAddressCard(),
                     const SizedBox(height: 24),
                     _buildSectionTitle("Apply Coupon"),
+                    _guidance("Have a coupon code? Enter it below.", Icons.local_offer_outlined),
                     _buildCouponSection(cart.totalAmount),
                     const SizedBox(height: 24),
                     _buildSectionTitle("Payment Method"),
                     _buildPaymentCard(),
-                    const SizedBox(height: 120),
+                    _guidance("Pay when your order arrives.", Icons.payments_outlined),
+                    const SizedBox(height: 24),
                   ],
                 ),
-              );
+              )));
             },
           ),
-          bottomSheet: _buildBottomCheckout(snapshot.data),
+          bottomNavigationBar: _buildBottomCheckout(
+            snapshot.connectionState == ConnectionState.done && !snapshot.hasError
+                ? snapshot.data : null),
         );
       },
-    );
+    ));
   }
 
   // ===============================================
@@ -1186,8 +1333,8 @@ class _CartScreenState extends State<CartScreen> {
         title,
         style: const TextStyle(
           fontSize: 17,
-          fontWeight: FontWeight.bold,
-          color: Colors.black87,
+          fontWeight: FontWeight.w800,
+          color: _ink,
         ),
       ),
     );
@@ -1205,7 +1352,7 @@ class _CartScreenState extends State<CartScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
         border: Border.all(
-          color: Colors.grey.shade100,
+          color: const Color(0xFFE4EAE6),
         ),
       ),
       child: ListView.separated(
@@ -1215,7 +1362,7 @@ class _CartScreenState extends State<CartScreen> {
         separatorBuilder: (context, index) {
           return Divider(
             height: 1,
-            color: Colors.grey.shade100,
+            color: const Color(0xFFE4EAE6),
           );
         },
         itemBuilder: (context, index) {
@@ -1229,12 +1376,14 @@ class _CartScreenState extends State<CartScreen> {
                 item.image ?? "",
                 width: 60,
                 height: 60,
+                cacheWidth: 180,
+                cacheHeight: 180,
                 fit: BoxFit.cover,
                 errorBuilder: (c, e, s) {
                   return Container(
                     width: 60,
                     height: 60,
-                    color: Colors.grey.shade100,
+                    color: const Color(0xFFE4EAE6),
                     child: const Icon(Icons.fastfood),
                   );
                 },
@@ -1248,7 +1397,7 @@ class _CartScreenState extends State<CartScreen> {
               ),
             ),
             subtitle: Text(
-              "\u20B9${item.price.toStringAsFixed(2)}",
+              _money(item.price),
               style: TextStyle(
                 color: Colors.grey.shade600,
                 fontSize: 13,
@@ -1256,7 +1405,7 @@ class _CartScreenState extends State<CartScreen> {
             ),
             trailing: Container(
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
+                color: const Color(0xFFFFF8DE),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
@@ -1266,7 +1415,7 @@ class _CartScreenState extends State<CartScreen> {
                     icon: const Icon(
                       Icons.remove,
                       size: 18,
-                      color: Colors.orange,
+                      color: _ink,
                     ),
                     onPressed: _isPlacingOrder ||
                             _isCheckingStock
@@ -1277,26 +1426,19 @@ class _CartScreenState extends State<CartScreen> {
                     "${item.quantity}",
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: Colors.orange,
+                      color: _ink,
                     ),
                   ),
                   IconButton(
                     icon: const Icon(
                       Icons.add,
                       size: 18,
-                      color: Colors.orange,
+                      color: _ink,
                     ),
                     onPressed: _isPlacingOrder ||
                             _isCheckingStock
                         ? null
-                        : () => cart.addItem(
-                              id: item.id,
-                              name: item.name,
-                              price: item.price,
-                              restaurantId: item.restaurantId,
-                              image: item.image,
-                              isInstaHub: item.isInstaHub,
-                            ),
+                        : () => _increaseCartQuantity(item),
                   ),
                 ],
               ),
@@ -1310,7 +1452,7 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildInstructionsField() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: Colors.grey.shade200,
@@ -1374,9 +1516,9 @@ class _CartScreenState extends State<CartScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.orange.shade50,
+        color: const Color(0xFFFFF8DE),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.orange.shade100),
+        border: Border.all(color: const Color(0xFFF2E4B0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1384,7 +1526,7 @@ class _CartScreenState extends State<CartScreen> {
           const Text('Say thanks with a tip',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text('Optional â€¢ You can choose no tip',
+          Text('Optional - you can choose no tip',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 12),
           Wrap(
@@ -1396,7 +1538,7 @@ class _CartScreenState extends State<CartScreen> {
                   label: Text('\u20B9${amount.toStringAsFixed(0)}'),
                   selected: !_isCustomTip && _tipAmount == amount,
                   onSelected: disabled ? null : (_) => _selectTip(amount),
-                  selectedColor: Colors.orange.shade200,
+                  selectedColor: _yellow,
                   backgroundColor: Colors.white,
                   labelStyle: const TextStyle(fontWeight: FontWeight.w600),
                 ),
@@ -1404,7 +1546,7 @@ class _CartScreenState extends State<CartScreen> {
                 label: const Text('Custom'),
                 selected: _isCustomTip,
                 onSelected: disabled ? null : (_) => _selectCustomTip(),
-                selectedColor: Colors.orange.shade200,
+                selectedColor: _yellow,
                 backgroundColor: Colors.white,
               ),
             ],
@@ -1415,6 +1557,7 @@ class _CartScreenState extends State<CartScreen> {
               controller: _customTipController,
               enabled: !disabled,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+               inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
               onChanged: _updateCustomTip,
               decoration: InputDecoration(
                 labelText: 'Custom tip amount',
@@ -1460,7 +1603,7 @@ class _CartScreenState extends State<CartScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(15),
       ),
       child: Column(
@@ -1507,7 +1650,7 @@ class _CartScreenState extends State<CartScreen> {
         mainAxisAlignment:
             MainAxisAlignment.spaceBetween,
         children: [
-          Text(
+          Expanded(child: Text(
             label,
             style: TextStyle(
               fontSize: fontSize,
@@ -1515,9 +1658,10 @@ class _CartScreenState extends State<CartScreen> {
                   ? FontWeight.bold
                   : FontWeight.normal,
             ),
-          ),
+          )),
+          const SizedBox(width: 12),
           Text(
-            "\u20B9${val.toStringAsFixed(2)}",
+            _money(val),
             style: TextStyle(
               fontSize: fontSize,
               fontWeight: isBold
@@ -1545,27 +1689,36 @@ class _CartScreenState extends State<CartScreen> {
         children: [
           const Icon(
             Icons.location_on,
-            color: Colors.orange,
+            color: _ink,
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               selectedAddress,
-              maxLines: 2,
+              maxLines: 5,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13),
             ),
           ),
-          TextButton(
-            onPressed: _isPlacingOrder
+          const SizedBox(width: 8),
+          ElevatedButton.icon(
+            onPressed: _isPlacingOrder || _isCheckingStock
                 ? null
                 : _showAddressSelectionScreen,
-            child: const Text(
-              "Change",
-              style: TextStyle(
-                color: Colors.orange,
-                fontWeight: FontWeight.bold,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _yellow,
+              foregroundColor: _ink,
+              elevation: 0,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 15),
+            label: Text(
+              currentDeliveryPosition == null ? 'Select' : 'Change',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
           ),
         ],
@@ -1582,7 +1735,7 @@ class _CartScreenState extends State<CartScreen> {
               horizontal: 12,
             ),
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
+              color: Colors.white,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: Colors.grey.shade200,
@@ -1604,7 +1757,7 @@ class _CartScreenState extends State<CartScreen> {
               ? null
               : () => _applyCoupon(subtotal),
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.black,
+            backgroundColor: _ink,
             foregroundColor: Colors.white,
             elevation: 0,
             shape: RoundedRectangleBorder(
@@ -1627,30 +1780,30 @@ class _CartScreenState extends State<CartScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.orange.shade50,
+        color: const Color(0xFFFFF8DE),
         borderRadius: BorderRadius.circular(15),
         border: Border.all(
-          color: Colors.orange.shade100,
+          color: const Color(0xFFF2E4B0),
         ),
       ),
       child: Row(
         children: const [
           Icon(
             Icons.payments_outlined,
-            color: Colors.orange,
+            color: _ink,
           ),
           SizedBox(width: 12),
           Text(
             "Cash on Delivery",
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: Colors.orange,
+              color: _ink,
             ),
           ),
           Spacer(),
           Icon(
             Icons.check_circle,
-            color: Colors.orange,
+            color: _ink,
             size: 20,
           ),
         ],
@@ -1678,7 +1831,7 @@ class _CartScreenState extends State<CartScreen> {
         !_isPlacingOrder;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         boxShadow: [
@@ -1690,8 +1843,29 @@ class _CartScreenState extends State<CartScreen> {
         ],
       ),
       child: SafeArea(
-        child: ElevatedButton(
-          onPressed: canCheckout
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: _moreBelow,
+              builder: (context, more, _) => more && MediaQuery.viewInsetsOf(context).bottom == 0
+                  ? TextButton.icon(onPressed: _scrollForMore,
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _ink),
+                      label: const Text('Scroll for more options', style: TextStyle(color: _ink)))
+                  : const SizedBox.shrink(),
+            ),
+            if (_isCheckingStock || _isPlacingOrder)
+              _guidance('Checking your order. Please wait.', Icons.info_outline)
+            else if (currentDeliveryPosition == null)
+              _guidance('Select your delivery address to continue.', Icons.location_on_outlined)
+            else if (breakdown == null)
+              _guidance('Calculating delivery charges...', Icons.info_outline)
+            else if (!breakdown.isDeliveryAvailable)
+              TextButton(onPressed: _showAddressSelectionScreen, child: const Text('Change delivery address')),
+            ElevatedButton(
+          onPressed: currentDeliveryPosition == null && !_isPlacingOrder && !_isCheckingStock
+              ? _showAddressSelectionScreen
+              : canCheckout
               ? () => _navigateToOrderConfirmation(
                     cart.totalAmount,
                     discountAmount,
@@ -1699,7 +1873,8 @@ class _CartScreenState extends State<CartScreen> {
                   )
               : null,
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.orange,
+            backgroundColor: _yellow,
+            foregroundColor: _ink,
             minimumSize: const Size(
               double.infinity,
               55,
@@ -1721,12 +1896,14 @@ class _CartScreenState extends State<CartScreen> {
               : Text(
                   currentDeliveryPosition == null
                       ? "Select Address"
-                      : "Place Order  \u20B9${total.toStringAsFixed(2)}",
+                      : breakdown == null ? "Calculating total..." : !breakdown.isDeliveryAvailable ? "Delivery unavailable" : "Place Order  ${_money(total)}",
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+        ),
+          ],
         ),
       ),
     );

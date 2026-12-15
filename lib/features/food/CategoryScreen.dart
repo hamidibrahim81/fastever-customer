@@ -562,6 +562,201 @@ class _CategoryScreenState extends State<CategoryScreen> {
     return result;
   }
 
+  // Group variants only within the same restaurant.
+  String _variantBase(Map<String, dynamic> food) {
+    final explicit = (food['groupName'] ?? '').toString().trim();
+    if (explicit.isNotEmpty) return explicit;
+    final name = (food['name'] ?? food['productName'] ?? '').toString().trim();
+    return name.replaceFirst(
+      RegExp(r'\s*[-(]?\s*(?:qtr|quarter|half|full|three\s*quarter|3\s*/\s*4|3\s*\/\s*4|1\s*/\s*4|1\s*/\s*2)\s*\)?\s*$', caseSensitive: false),
+      '',
+    ).trim();
+  }
+
+  String _variantLabel(Map<String, dynamic> food) {
+    final explicit = (food['sizeLabel'] ?? '').toString().trim();
+    if (explicit.isNotEmpty) return explicit;
+    final name = (food['name'] ?? '').toString().toLowerCase();
+    if (RegExp(r'(three\s*quarter|3\s*/\s*4)\s*\)?\s*$').hasMatch(name)) return 'Three Quarter';
+    if (RegExp(r'full\s*\)?\s*$').hasMatch(name)) return 'Full';
+    if (RegExp(r'half\s*\)?\s*$').hasMatch(name)) return 'Half';
+    if (RegExp(r'(qtr|quarter|1\s*/\s*4)\s*\)?\s*$').hasMatch(name)) return 'Quarter';
+    return '';
+  }
+
+  int _variantOrder(Map<String, dynamic> food) {
+    final explicit = parseInt(food['sizeOrder']);
+    if (explicit > 0) return explicit;
+    switch (_variantLabel(food).toLowerCase()) {
+      case 'quarter': return 1;
+      case 'half': return 2;
+      case 'three quarter': return 3;
+      case 'full': return 4;
+      default: return 99;
+    }
+  }
+
+  String _groupKey(Map<String, dynamic> food) =>
+      '${food['restaurantId'] ?? ''}::${_variantBase(food).toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}';
+
+  List<Map<String, dynamic>> _groupedDocuments() {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final food in _documents) {
+      groups.putIfAbsent(_groupKey(food), () => []).add(food);
+    }
+    final result = <Map<String, dynamic>>[];
+    for (final group in groups.values) {
+      group.sort((a, b) => _variantOrder(a).compareTo(_variantOrder(b)));
+      final available = group.where((f) => _availableStock(f) > 0).toList();
+      final display = available.isNotEmpty ? available : group;
+      display.sort((a, b) => parseDouble(a['offerPrice'] ?? a['offerSalePrice'] ?? a['price']).compareTo(
+        parseDouble(b['offerPrice'] ?? b['offerSalePrice'] ?? b['price'])));
+      final representative = Map<String, dynamic>.from(display.first);
+      representative['_groupedName'] = _variantBase(display.first);
+      representative['_groupedVariants'] = group;
+      representative['_groupedHasSizes'] = group.any((f) => _variantLabel(f).isNotEmpty);
+      result.add(representative);
+    }
+    return result;
+  }
+
+  Future<void> _openSizePicker(Map<String, dynamic> food) async {
+    if (!requireLoginGlobal('Please login to add items to cart')) return;
+    final restaurantId = (food['restaurantId'] ?? '').toString();
+    if (restaurantId.isEmpty) return;
+    final key = _groupKey(food);
+    List<Map<String, dynamic>> variants = List<Map<String, dynamic>>.from(
+      (food['_groupedVariants'] as List?) ?? [food],
+    );
+    // Fetch this restaurant's menu on demand, so a size on a later
+    // category page is still available in the selector.
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('restaurants').doc(restaurantId).collection('menu').get();
+      final matches = <Map<String, dynamic>>[];
+      for (final doc in snapshot.docs) {
+        final item = Map<String, dynamic>.from(doc.data());
+        item['id'] = doc.id;
+        item['restaurantId'] = restaurantId;
+        if (_groupKey(item) == key) matches.add(item);
+      }
+      if (matches.isNotEmpty) variants = matches;
+    } catch (error) {
+      debugPrint('Size options lookup failed: $error');
+    }
+    variants.sort((a, b) => _variantOrder(a).compareTo(_variantOrder(b)));
+    if (!mounted) return;
+    final withSizes = variants.where((f) => _variantLabel(f).isNotEmpty).toList();
+    if (withSizes.length < 2) {
+      final item = variants.first;
+      final stock = _availableStock(item);
+      if (stock <= 0) return;
+      final cart = context.read<CartProvider>();
+      final id = item['id'].toString();
+      final current = cart.getQuantity(id);
+      if (current >= stock) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Only $stock left in stock!')),
+        );
+        return;
+      }
+      cart.updateItem(
+        id: id,
+        name: (item['name'] ?? item['productName'] ?? '').toString(),
+        price: parseDouble(item['offerPrice'] ?? item['offerSalePrice'] ?? item['price']),
+        restaurantId: restaurantId,
+        image: (item['imageUrl'] ?? item['image'] ?? '').toString(),
+        qty: current + 1,
+        isInstaHub: item['isInstaHub'] == true,
+      );
+      return;
+    }
+    Map<String, dynamic>? selected;
+    for (final item in withSizes) {
+      if (_availableStock(item) > 0) { selected = item; break; }
+    }
+    if (selected == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, updateSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Expanded(child: Text(_variantBase(food), style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1A1E43)))),
+                  IconButton(onPressed: () => Navigator.pop(sheetContext), icon: const Icon(Icons.close)),
+                ]),
+                const Text('Choose your size', style: TextStyle(fontSize: 14, color: Colors.black54)),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.48),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: withSizes.length,
+                    itemBuilder: (_, index) {
+                      final item = withSizes[index];
+                      final inStock = _availableStock(item) > 0;
+                      final isSelected = identical(selected, item);
+                      final price = parseDouble(item['offerPrice'] ?? item['offerSalePrice'] ?? item['price']);
+                      return RadioListTile<int>(
+                        value: index,
+                        groupValue: withSizes.indexOf(selected!),
+                        onChanged: inStock ? (_) => updateSheet(() => selected = item) : null,
+                        activeColor: const Color(0xFF1A1E43),
+                        title: Text(_variantLabel(item), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: !inStock ? const Text('Sold out') : null,
+                        secondary: Text('\u20B9${price.toStringAsFixed(0)}', style: TextStyle(
+                          fontWeight: FontWeight.w700, color: inStock ? const Color(0xFF1A1E43) : Colors.grey)),
+                        selected: isSelected,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, height: 48, child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1A1E43)),
+                  onPressed: () {
+                    final item = selected!;
+                    final cart = sheetContext.read<CartProvider>();
+                    final id = item['id'].toString();
+                    final stock = _availableStock(item);
+                    final current = cart.getQuantity(id);
+                    if (current >= stock) {
+                      ScaffoldMessenger.of(sheetContext).showSnackBar(
+                        SnackBar(content: Text('Only $stock left in stock!')));
+                      return;
+                    }
+                    cart.updateItem(
+                      id: id,
+                      name: (item['name'] ?? item['productName'] ?? '').toString(),
+                      price: parseDouble(item['offerPrice'] ?? item['offerSalePrice'] ?? item['price']),
+                      restaurantId: restaurantId,
+                      image: (item['imageUrl'] ?? item['image'] ?? '').toString(),
+                      qty: current + 1,
+                      isInstaHub: item['isInstaHub'] == true,
+                    );
+                    Navigator.pop(sheetContext);
+                  },
+                  child: const Text('ADD TO CART', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                )),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -769,6 +964,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
   Widget build(BuildContext context) {
     const backgroundColor = Color(0xFFF8F8F8);
 
+    final groupedFoods = _groupedDocuments();
+
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
@@ -813,13 +1010,13 @@ class _CategoryScreenState extends State<CategoryScreen> {
                     controller: _scrollController,
                     physics: const BouncingScrollPhysics(),
                     padding: const EdgeInsets.only(bottom: 110, top: 8),
-                    itemCount: _documents.length + (_hasMore ? 1 : 0),
+                    itemCount: groupedFoods.length + (_hasMore ? 1 : 0),
                     itemBuilder: (context, index) {
-                      if (index == _documents.length) {
+                      if (index == groupedFoods.length) {
                         return _buildBottomLoader(const Color(0xFF1A1E43));
                       }
 
-                      final foodData = _documents[index];
+                      final foodData = groupedFoods[index];
                       final foodItem = FoodItemModel.fromMap(foodData);
 
                       return Selector<CartProvider, int>(
@@ -1025,7 +1222,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
     final imageUrl =
         food['imageUrl'] ?? food['image'] ?? "https://via.placeholder.com/200";
-    final foodName = food['name'] ?? food['productName'] ?? "Unnamed Dish";
+    final foodName = food['_groupedName'] ?? food['name'] ?? food['productName'] ?? "Unnamed Dish";
+    final bool hasSizes = food['_groupedHasSizes'] == true || _variantLabel(food).isNotEmpty;
     final int stockAvailable = parseInt(
       food['stock'] ?? food['stockLevels'],
       defaultValue: 0,
@@ -1071,6 +1269,20 @@ class _CategoryScreenState extends State<CategoryScreen> {
         return const SizedBox.shrink();
       }
 
+      if (hasSizes) {
+        return SizedBox(
+          height: 36, width: 100,
+          child: ElevatedButton(
+            onPressed: () => _openSizePicker(food),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1A1E43),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              padding: EdgeInsets.zero,
+            ),
+            child: const Text("ADD", style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          ),
+        );
+      }
       if (quantityInCart > 0) {
         return Container(
           height: 36,
@@ -1245,7 +1457,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                   Row(
                     children: [
                       Text(
-                        "\u20B9${foodPrice.toStringAsFixed(0)}",
+                        "${hasSizes ? 'From ' : ''}\u20B9${foodPrice.toStringAsFixed(0)}",
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

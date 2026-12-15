@@ -19,6 +19,8 @@ import 'features/home/home_screen.dart';
 import 'features/home/ServiceCheckScreen.dart';
 import 'features/profile/profile_screen.dart';
 import 'splash/splash_screen.dart';
+import 'features/startup/startup_gate.dart';
+import 'features/startup/startup_controller.dart';
 
 // Providers
 import 'features/food/cart/cart_provider.dart';
@@ -115,6 +117,10 @@ Future<void> main() async {
     );
   }
 
+  runApp(const FASTeverGoApp());
+}
+
+Future<void> _initializeNotifications() async {
   // STEP 3: LOCAL NOTIFICATION INITIALIZATION
   // Notification errors must not prevent the app from opening.
 
@@ -168,9 +174,6 @@ Future<void> main() async {
     );
   }
 
-  // STEP 5: START APPLICATION
-  // Notification permission is requested after the first frame.
-  runApp(const FASTeverGoApp());
 }
 
 // --------------------------------------------------
@@ -198,7 +201,7 @@ class _FASTeverGoAppState extends State<FASTeverGoApp> {
 
       _permissionRequestStarted = true;
 
-      unawaited(_requestNotificationPermission());
+      unawaited(_initializeNotifications().then((_) { if (mounted) return _requestNotificationPermission(); }));
     });
   }
 
@@ -278,9 +281,9 @@ class _FASTeverGoAppState extends State<FASTeverGoApp> {
         builder: (context, child) {
           return GlobalLoader.wrapper(
             context,
-            MaintenanceGateWrapper(
+            GlobalUpdateGate(child: MaintenanceGateWrapper(
               child: child ?? const SizedBox.shrink(),
-            ),
+            )),
           );
         },
 
@@ -498,45 +501,17 @@ class _MaintenanceGateWrapperState extends State<MaintenanceGateWrapper> {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: _maintenanceStream,
       builder: (context, snapshot) {
-        if (snapshot.hasData && snapshot.data!.exists) {
-          final data =
-              snapshot.data!.data() as Map<String, dynamic>?;
-
-          if (data == null) return widget.child;
-
-          final status = data['status'] ?? 'normal';
-
-          // 1. MAINTENANCE
-          if (status == 'maintenance') {
-            return AppStatusGate(
-              title: data['title'] ??
-                  "We're Making Things Better!",
-              message: data['message'] ??
-                  "We are currently performing maintenance "
-                      "to serve you better. We'll be back very soon!",
-              email: data['support_email'] ?? '',
-              whatsapp: data['support_wa'] ?? '',
-            );
-          }
-
-          // 2. LAUNCH
-          if (status == 'launch') {
-            return LaunchImageGate(
-              imageUrl: data['image_url'] ?? '',
-            );
-          }
-
-          // 3. ADS
-          if (status == 'ads') {
-            return AdScreenGate(
-              imageUrl: data['image_url2'] ?? '',
-              child: widget.child,
-            );
-          }
+        final data = snapshot.data?.data();
+        final status = data?['status'];
+        Widget? overlay;
+        if (data != null && status == 'maintenance') {
+          overlay = AppStatusGate(title: data['title'] ?? "We're Making Things Better!", message: data['message'] ?? 'We are currently performing maintenance to serve you better.', email: data['support_email'] ?? '', whatsapp: data['support_wa'] ?? '');
+        } else if (data != null && status == 'launch') {
+          overlay = LaunchImageGate(imageUrl: data['image_url'] ?? '');
+        } else if (data != null && status == 'ads') {
+          overlay = AdScreenGate(key: ValueKey(data['image_url2']), imageUrl: data['image_url2'] ?? '', child: const SizedBox.shrink());
         }
-
-        // 4. NORMAL
-        return widget.child;
+        return Stack(fit: StackFit.expand, children: [widget.child, if (overlay != null) overlay]);
       },
     );
   }
