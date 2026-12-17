@@ -1,19 +1,34 @@
+
 import UIKit
 import Flutter
 import GoogleMaps
 
-@UIApplicationMain
-@objc class AppDelegate: FlutterAppDelegate {
+@main
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
 
-  override func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-  ) -> Bool {
+    // MARK: - Application Startup
 
-    GMSServices.provideAPIKey("AIzaSyB01Cnq_GNgcPXFHFPTWFmK-sS5WahXDNE")
+    override func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+    ) -> Bool {
 
-    GeneratedPluginRegistrant.register(with: self)
+        // Initialize Google Maps
+        GMSServices.provideAPIKey("YOUR_EXISTING_GOOGLE_MAPS_API_KEY")
 
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
+        return super.application(
+            application,
+            didFinishLaunchingWithOptions: launchOptions
+        )
+    }
+
+    // MARK: - Flutter Engine Initialization
+
+    func didInitializeImplicitFlutterEngine(
+        _ engineBridge: FlutterImplicitEngineBridge
+    ) {
+        GeneratedPluginRegistrant.register(
+            with: engineBridge.pluginRegistry
+        )
+    }
 }

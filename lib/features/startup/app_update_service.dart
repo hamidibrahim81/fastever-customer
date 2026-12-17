@@ -22,7 +22,7 @@ class AppUpdateService {
   UpdateRequirement? evaluate(int build, Map<String, dynamic>? data) {
     if (build <= 0 || data == null || data['forceUpdate'] != true) return null;
     final raw = data[Platform.isIOS ? 'iosMinimumBuildNumber' : 'androidMinimumBuildNumber'];
-    final minimum = raw is num ? raw.toInt() : int.tryParse('$raw') ?? 0;
+    final minimum = raw is num && raw.isFinite ? raw.toInt() : int.tryParse('$raw') ?? 0;
     if (minimum <= 0 || build >= minimum) return null;
     return UpdateRequirement(title: data['updateTitle']?.toString() ?? 'Update Required',
       message: data['updateMessage']?.toString() ?? 'Please update FASTever to continue.',

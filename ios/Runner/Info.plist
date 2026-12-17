@@ -1,3 +1,4 @@
+
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 
@@ -28,6 +29,7 @@
 	<string>APPL</string>
 
 	<!-- Version from Flutter/pubspec.yaml -->
+
 	<key>CFBundleShortVersionString</key>
 	<string>$(FLUTTER_BUILD_NAME)</string>
 
@@ -49,10 +51,10 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 
-				<!-- REVERSED_CLIENT_ID from GoogleService-Info.plist -->
+				<!-- REVERSED_CLIENT_ID -->
 				<string>com.googleusercontent.apps.580111714111-h14n4ecf14uesriivqi1i11hn52dh3pf</string>
 
-				<!-- Encoded current Firebase iOS App ID -->
+				<!-- Encoded Firebase iOS App ID -->
 				<string>app-1-580111714111-ios-81d74b00950a450146f58a</string>
 
 			</array>
@@ -70,6 +72,41 @@
 
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+
+
+	<!-- ================= UI SCENE LIFECYCLE ================= -->
+
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+
+		<key>UISceneConfigurations</key>
+		<dict>
+
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+
+					<key>UISceneConfigurationName</key>
+					<string>flutter</string>
+
+					<key>UISceneDelegateClassName</key>
+					<string>FlutterSceneDelegate</string>
+
+					<key>UISceneStoryboardFile</key>
+					<string>Main</string>
+
+				</dict>
+			</array>
+
+		</dict>
+
+	</dict>
 
 
 	<!-- ================= IPHONE ORIENTATION ================= -->

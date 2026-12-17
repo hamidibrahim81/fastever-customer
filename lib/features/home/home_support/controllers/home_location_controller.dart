@@ -1,15 +1,21 @@
+
 part of '../../home_screen.dart';
 
 extension _HomeLocationController on _HomeScreenState {
   Future<void> _loadServiceLocations() async {
-    if (_serviceLocationsLoaded) return;
+    if (_serviceLocationsLoaded || !mounted) return;
+
     try {
       final snap = await FirebaseFirestore.instance
           .collection('service_areas')
           .get()
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 5));
+
+      if (!mounted) return;
+
       _serviceLocations = snap.docs.map((d) {
         final data = d.data();
+
         return _ServiceLocation(
           name: data['name']?.toString() ?? '',
           latitude: parseDouble(data['latitude']),
@@ -17,40 +23,125 @@ extension _HomeLocationController on _HomeScreenState {
           radiusKm: parseDouble(data['radiusKm']),
         );
       }).where((area) =>
-          area.latitude.isFinite && area.longitude.isFinite &&
-          area.latitude >= -90 && area.latitude <= 90 &&
-          area.longitude >= -180 && area.longitude <= 180 &&
-          area.radiusKm.isFinite && area.radiusKm > 0).toList();
+          area.latitude.isFinite &&
+          area.longitude.isFinite &&
+          area.latitude >= -90 &&
+          area.latitude <= 90 &&
+          area.longitude >= -180 &&
+          area.longitude <= 180 &&
+          area.radiusKm.isFinite &&
+          area.radiusKm > 0).toList();
+
       _serviceLocationsLoaded = true;
       _serviceAreaLoadFailed = false;
     } catch (e) {
+      if (!mounted) return;
+
       _serviceAreaLoadFailed = true;
-      debugPrint('Error compiling perimeter maps: $e');
+      debugPrint('Service area loading failed: $e');
     }
   }
 
   bool _isInsideAnyServiceLocation(Position pos) {
     const bufferKm = 0.05;
+
     for (final loc in _serviceLocations) {
-      final distanceKm =
-          Geolocator.distanceBetween(
-            pos.latitude,
-            pos.longitude,
-            loc.latitude,
-            loc.longitude,
-          ) /
-          1000;
-      if (distanceKm <= loc.radiusKm + bufferKm) return true;
+      final distanceKm = Geolocator.distanceBetween(
+        pos.latitude,
+        pos.longitude,
+        loc.latitude,
+        loc.longitude,
+      ) / 1000;
+
+      if (distanceKm <= loc.radiusKm + bufferKm) {
+        return true;
+      }
     }
+
     return false;
+  }
+
+  bool _isValidPosition(Position position) {
+    return position.latitude.isFinite &&
+        position.longitude.isFinite &&
+        position.latitude >= -90 &&
+        position.latitude <= 90 &&
+        position.longitude >= -180 &&
+        position.longitude <= 180;
+  }
+
+  bool _isUsableCachedPosition(Position position) {
+    if (!_isValidPosition(position)) return false;
+
+    final age = DateTime.now()
+        .difference(position.timestamp);
+
+    return !age.isNegative &&
+        age <= const Duration(minutes: 2) &&
+        position.accuracy.isFinite &&
+        position.accuracy >= 0 &&
+        position.accuracy <= 100;
+  }
+
+  Future<Position?> _getFastStartupPosition(
+    int generation,
+  ) async {
+    try {
+      final available = await _ensureLocationAvailable();
+
+      if (!available ||
+          !mounted ||
+          generation != _locationGeneration ||
+          _manualAreaSelected) {
+        return null;
+      }
+
+      // Reuse a recent and reasonably accurate GPS fix.
+      try {
+        final cached =
+            await Geolocator.getLastKnownPosition()
+                .timeout(const Duration(milliseconds: 700));
+
+        if (cached != null &&
+            _isUsableCachedPosition(cached)) {
+          return cached;
+        }
+      } catch (_) {
+        // Continue with fresh GPS.
+      }
+
+      if (!mounted ||
+          generation != _locationGeneration ||
+          _manualAreaSelected) {
+        return null;
+      }
+
+      // Fresh GPS with a strict timeout.
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 5),
+        ),
+      ).timeout(const Duration(seconds: 5));
+
+      return _isValidPosition(position)
+          ? position
+          : null;
+    } catch (e) {
+      debugPrint('Startup GPS failed: $e');
+      return null;
+    }
   }
 
   Future<void> _initGate() async {
     if (_gateInitializing || !mounted) return;
+
     _gateInitializing = true;
+
     final generation = ++_locationGeneration;
-    // An explicit re-check switches back to the customer's actual GPS.
+
     _manualAreaSelected = false;
+
     try {
       _updateHome(() {
         _gateState = GateState.loading;
@@ -58,55 +149,137 @@ extension _HomeLocationController on _HomeScreenState {
       });
 
       Position? position;
+
+      // Load GPS and service areas in parallel.
+      // The entire startup operation has a hard deadline.
       await Future.wait<void>([
         _loadServiceLocations(),
+
         () async {
-          if (await _ensureLocationAvailable()) {
-            position = await Geolocator.getCurrentPosition(
-              locationSettings: const LocationSettings(
-                accuracy: LocationAccuracy.high,
-                timeLimit: Duration(seconds: 12),
-              ),
-            );
-          }
+          position = await _getFastStartupPosition(
+            generation,
+          );
         }(),
-      ]);
-      if (!mounted || generation != _locationGeneration) return;
-      if (!_serviceLocationsLoaded || position == null) {
-        _updateHome(() => _gateState = GateState.locationOffOrDenied);
+      ]).timeout(const Duration(seconds: 8));
+
+      if (!mounted ||
+          generation != _locationGeneration ||
+          _manualAreaSelected) {
         return;
       }
-      if (!mounted || generation != _locationGeneration ||
-          _manualAreaSelected) return;
-      _handlePositionUpdate(position!, isManual: false);
 
-      await _positionStreamSubscription?.cancel();
-      if (!mounted || generation != _locationGeneration ||
-          _manualAreaSelected) return;
-      _positionStreamSubscription = Geolocator.getPositionStream(
+      final resolvedPosition = position;
+
+      if (!_serviceLocationsLoaded ||
+          resolvedPosition == null) {
+        _updateHome(() {
+          _gateState = GateState.locationOffOrDenied;
+          _isLoadingLocation = false;
+        });
+
+        return;
+      }
+
+      // Show the result immediately.
+      await _handlePositionUpdate(
+        resolvedPosition,
+        isManual: false,
+      );
+
+      if (!mounted ||
+          generation != _locationGeneration ||
+          _manualAreaSelected) {
+        return;
+      }
+
+      // Never keep the loader visible while starting
+      // background GPS tracking.
+      _updateHome(() {
+        _isLoadingLocation = false;
+      });
+
+      _startBackgroundLocationTracking(generation);
+
+    } catch (e) {
+      debugPrint('Location initialization failed: $e');
+
+      if (mounted &&
+          generation == _locationGeneration &&
+          !_manualAreaSelected) {
+        // Invalidate unfinished GPS requests.
+        _locationGeneration++;
+
+        _updateHome(() {
+          _gateState = GateState.locationOffOrDenied;
+          _isLoadingLocation = false;
+        });
+      }
+    } finally {
+      _gateInitializing = false;
+
+      if (mounted &&
+          generation == _locationGeneration &&
+          _isLoadingLocation) {
+        _updateHome(() {
+          _isLoadingLocation = false;
+
+          if (_gateState == GateState.loading) {
+            _gateState = GateState.locationOffOrDenied;
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _startBackgroundLocationTracking(
+    int generation,
+  ) async {
+    try {
+      final oldSubscription =
+          _positionStreamSubscription;
+
+      _positionStreamSubscription = null;
+
+      if (oldSubscription != null) {
+        try {
+          await oldSubscription.cancel().timeout(
+            const Duration(seconds: 1),
+          );
+        } catch (_) {}
+      }
+
+      if (!mounted ||
+          generation != _locationGeneration ||
+          _manualAreaSelected) {
+        return;
+      }
+
+      _positionStreamSubscription =
+          Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
           distanceFilter: 100,
         ),
-      ).listen((Position updated) {
-        if (mounted && !_manualAreaSelected &&
-            generation == _locationGeneration) {
-          _handlePositionUpdate(updated, isManual: false);
-        }
-      }, onError: (Object error, StackTrace stackTrace) {
-        debugPrint('Position stream failed: $error');
-      });
+      ).listen(
+        (Position updated) {
+          if (!mounted ||
+              _manualAreaSelected ||
+              generation != _locationGeneration ||
+              !_isValidPosition(updated)) {
+            return;
+          }
+
+          _handlePositionUpdate(
+            updated,
+            isManual: false,
+          );
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Position stream failed: $error');
+        },
+      );
     } catch (e) {
-      debugPrint('Fresh location detection failed: $e');
-      if (mounted && generation == _locationGeneration &&
-          !_manualAreaSelected) {
-        _updateHome(() => _gateState = GateState.locationOffOrDenied);
-      }
-    } finally {
-      _gateInitializing = false;
-      if (mounted && generation == _locationGeneration && _isLoadingLocation) {
-        _updateHome(() => _isLoadingLocation = false);
-      }
+      debugPrint('Background GPS setup failed: $e');
     }
   }
 
@@ -114,78 +287,145 @@ extension _HomeLocationController on _HomeScreenState {
     Position position, {
     required bool isManual,
   }) async {
-    if (!mounted || (_manualAreaSelected && !isManual)) return;
+    if (!mounted ||
+        !_isValidPosition(position) ||
+        (_manualAreaSelected && !isManual)) {
+      return;
+    }
+
+    if (!_serviceLocationsLoaded) return;
+
     if (!isManual && _currentPosition != null) {
-      final dist = Geolocator.distanceBetween(
+      final distance = Geolocator.distanceBetween(
         _currentPosition!.latitude,
         _currentPosition!.longitude,
         position.latitude,
         position.longitude,
       );
-      // Re-evaluate even with little movement if the previous fix was poor.
-      if (dist < 50 &&
-          position.accuracy >= _currentPosition!.accuracy &&
-          _gateState != GateState.loading) return;
+
+      if (distance < 50 &&
+          position.accuracy >=
+              _currentPosition!.accuracy &&
+          _gateState != GateState.loading) {
+        return;
+      }
     }
-    _resolvePlaceName(position);
-    final inside = _isInsideAnyServiceLocation(position);
+
+    final inside =
+        _isInsideAnyServiceLocation(position);
+
+    // Update serviceability before address lookup.
     _updateHome(() {
       _currentPosition = position;
-      _gateState = inside ? GateState.allowed : GateState.outOfArea;
+
+      _gateState = inside
+          ? GateState.allowed
+          : GateState.outOfArea;
+
+      _isLoadingLocation = false;
     });
+
+    // Reverse geocoding runs in the background.
+    _resolvePlaceName(position);
   }
 
   Future<bool> _ensureLocationAvailable() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      try {
-        await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.low,
-            timeLimit: Duration(seconds: 2),
-          ),
-        );
-      } catch (_) {}
-      serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    }
-    if (!serviceEnabled) return false;
+    try {
+      final serviceEnabled =
+          await Geolocator.isLocationServiceEnabled()
+              .timeout(const Duration(seconds: 2));
 
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
+      if (!serviceEnabled || !mounted) {
+        return false;
+      }
+
+      LocationPermission permission =
+          await Geolocator.checkPermission()
+              .timeout(const Duration(seconds: 2));
+
+      if (!mounted) return false;
+
+      if (permission == LocationPermission.denied) {
+        permission =
+            await Geolocator.requestPermission();
+      }
+
+      return permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+
+    } catch (e) {
+      debugPrint('Location permission check failed: $e');
+      return false;
     }
-    return permission != LocationPermission.denied &&
-        permission != LocationPermission.deniedForever;
   }
 
-  Future<void> _resolvePlaceName(Position position) async {
+  Future<void> _resolvePlaceName(
+    Position position,
+  ) async {
     final requestId = ++_geocodeRequestId;
+
     try {
-      final placemarks = await placemarkFromCoordinates(
+      final placemarks =
+          await placemarkFromCoordinates(
         position.latitude,
         position.longitude,
-      ).timeout(const Duration(seconds: 5));
-      if (mounted && requestId == _geocodeRequestId && placemarks.isNotEmpty) {
-        final place = placemarks.first;
-        _updateHome(
-          () => _currentLocation =
-              "${place.locality ?? place.subLocality ?? 'Unknown Segment'}, ${place.administrativeArea ?? ''}",
-        );
+      ).timeout(const Duration(seconds: 4));
+
+      if (!mounted ||
+          requestId != _geocodeRequestId ||
+          placemarks.isEmpty) {
+        return;
       }
+
+      final place = placemarks.first;
+
+      final locality = place.locality ??
+          place.subLocality ??
+          place.subAdministrativeArea ??
+          'Current location';
+
+      final state = place.administrativeArea ?? '';
+
+      _updateHome(() {
+        _currentLocation = state.isEmpty
+            ? locality
+            : '$locality, $state';
+      });
+
     } catch (_) {
-      if (mounted && requestId == _geocodeRequestId) {
-        _updateHome(() => _currentLocation = "Active Deployment Zone");
+      if (mounted &&
+          requestId == _geocodeRequestId) {
+        _updateHome(() {
+          _currentLocation = 'Current location';
+        });
       }
     }
   }
 
-  void _selectManualLocation(_ServiceLocation location) {
-    // Preserve remote/abroad customer ordering through a chosen service area.
+  void _selectManualLocation(
+    _ServiceLocation location,
+  ) {
+    if (!mounted) return;
+
     _manualAreaSelected = true;
+
     _locationGeneration++;
     _geocodeRequestId++;
-    _positionStreamSubscription?.cancel();
-    Position manualPosition = Position(
+
+    final subscription =
+        _positionStreamSubscription;
+
+    _positionStreamSubscription = null;
+
+    if (subscription != null) {
+      subscription.cancel().catchError(
+        (Object error) {
+          debugPrint('GPS cancellation failed: $error');
+        },
+      );
+    }
+
+    final manualPosition = Position(
       latitude: location.latitude,
       longitude: location.longitude,
       timestamp: DateTime.now(),
@@ -197,12 +437,12 @@ extension _HomeLocationController on _HomeScreenState {
       altitudeAccuracy: 0,
       headingAccuracy: 0,
     );
+
     _updateHome(() {
       _currentPosition = manualPosition;
-      _currentLocation = "${location.name} (Override)";
+      _currentLocation = '${location.name} (Override)';
       _gateState = GateState.allowed;
       _isLoadingLocation = false;
     });
   }
-
 }

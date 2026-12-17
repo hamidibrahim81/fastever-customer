@@ -16,7 +16,7 @@ class ProfileCheckService {
       if (FirebaseAuth.instance.currentUser?.uid != user.uid) return StartupDestination.home;
       final name = doc.data()?['name']?.toString().trim() ?? '';
       if (name.isEmpty) return StartupDestination.profile;
-      await cache.saveProfile(user.uid);
+      await cache.saveProfile(user.uid).timeout(const Duration(seconds: 1), onTimeout: () {});
       return StartupDestination.home;
     } catch (_) { return StartupDestination.home; }
   }

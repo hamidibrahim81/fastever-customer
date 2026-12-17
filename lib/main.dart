@@ -75,49 +75,71 @@ final FlutterLocalNotificationsPlugin
 // MAIN
 // --------------------------------------------------
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(const _FirebaseBootstrap());
+}
 
-  // STEP 1: FIREBASE INITIALIZATION
+// Render a Flutter frame before starting native Firebase work.
+Future<FirebaseApp>? _firebaseInitialization;
+Future<FirebaseApp> _ensureFirebase() {
+  return _firebaseInitialization ??= Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  ).then((app) => app, onError: (Object error, StackTrace stack) {
+    _firebaseInitialization = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+}
+
+void _registerBackgroundHandler() {
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    ).timeout(
-      const Duration(seconds: 20),
-    );
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  } catch (e, st) {
+    debugPrint('FASTever background registration: $e\n$st');
+  }
+}
 
-    debugPrint('FASTever: Firebase initialized successfully.');
-  } catch (e, stackTrace) {
-    debugPrint(
-      'FASTever Firebase initialization failed: $e',
-    );
-    debugPrint('$stackTrace');
+class _FirebaseBootstrap extends StatefulWidget {
+  const _FirebaseBootstrap();
+  @override
+  State<_FirebaseBootstrap> createState() => _FirebaseBootstrapState();
+}
 
-    runApp(
-      FirebaseStartupErrorApp(
-        error: e.toString(),
+class _FirebaseBootstrapState extends State<_FirebaseBootstrap> {
+  bool _ready = false;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start());
+    });
+  }
+  Future<void> _start() async {
+    try {
+      await _ensureFirebase().timeout(const Duration(seconds: 20));
+      _registerBackgroundHandler();
+      if (mounted) setState(() => _ready = true);
+    } catch (e, st) {
+      debugPrint('FASTever Firebase startup: $e\n$st');
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) return const FASTeverGoApp();
+    if (_error != null) return FirebaseStartupErrorApp(error: _error!);
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: Color(0xFFFFC400),
+        body: Center(child: Text('FASTever', style: TextStyle(
+          fontSize: 40, fontWeight: FontWeight.w900, color: Colors.black,
+          fontStyle: FontStyle.italic,
+        ))),
       ),
     );
-
-    return;
   }
-
-  // STEP 2: REGISTER BACKGROUND MESSAGE HANDLER
-  try {
-    FirebaseMessaging.onBackgroundMessage(
-      _firebaseMessagingBackgroundHandler,
-    );
-
-    debugPrint(
-      'FASTever: Background message handler registered.',
-    );
-  } catch (e) {
-    debugPrint(
-      'FASTever background handler registration error: $e',
-    );
-  }
-
-  runApp(const FASTeverGoApp());
 }
 
 Future<void> _initializeNotifications() async {
@@ -131,7 +153,11 @@ Future<void> _initializeNotifications() async {
 
     const DarwinInitializationSettings
         initializationSettingsDarwin =
-        DarwinInitializationSettings();
+        DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        );
 
     const InitializationSettings initializationSettings =
         InitializationSettings(
@@ -201,8 +227,13 @@ class _FASTeverGoAppState extends State<FASTeverGoApp> {
 
       _permissionRequestStarted = true;
 
-      unawaited(_initializeNotifications().then((_) { if (mounted) return _requestNotificationPermission(); }));
+      unawaited(_setupNotifications());
     });
+  }
+
+  Future<void> _setupNotifications() async {
+    await _initializeNotifications();
+    if (mounted) await _requestNotificationPermission();
   }
 
   Future<void> _requestNotificationPermission() async {
@@ -356,13 +387,8 @@ class _FirebaseStartupErrorScreenState
     });
 
     try {
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        ).timeout(
-          const Duration(seconds: 20),
-        );
-      }
+      await _ensureFirebase().timeout(const Duration(seconds: 20));
+      _registerBackgroundHandler();
 
       if (!mounted) return;
 
