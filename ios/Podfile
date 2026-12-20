@@ -34,6 +34,10 @@ require File.expand_path(
 
 flutter_ios_podfile_setup
 
+# ============================================================
+# FASTEVER - IOS DEPENDENCIES
+# ============================================================
+
 target 'Runner' do
   use_frameworks!
   use_modular_headers!
@@ -41,8 +45,33 @@ target 'Runner' do
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 end
 
+# ============================================================
+# FASTEVER - IOS BUILD CONFIGURATION
+# ============================================================
+
 post_install do |installer|
   installer.pods_project.targets.each do |target|
+
     flutter_additional_ios_build_settings(target)
+
+    target.build_configurations.each do |config|
+
+      # FASTever customer app requires foreground location only.
+      # Exclude unnecessary Always Location permission code
+      # from the Geolocator Apple plugin.
+
+      if target.name == 'geolocator_apple'
+
+        definitions = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS']
+
+        definitions = Array(definitions || '$(inherited)')
+
+        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] =
+          (definitions + ['BYPASS_PERMISSION_LOCATION_ALWAYS=1']).uniq
+
+      end
+
+    end
+
   end
 end

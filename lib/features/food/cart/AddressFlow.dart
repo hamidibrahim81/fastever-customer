@@ -25,6 +25,7 @@ class _AddressScreenState extends State<AddressScreen>
   GoogleMapController? _mapController;
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
 
   String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
@@ -95,6 +96,7 @@ class _AddressScreenState extends State<AddressScreen>
     _pinAnimationController.dispose();
     _fingerAnimationController.dispose();
 
+    _searchFocusNode.dispose();
     _searchController.dispose();
     _mapController?.dispose();
 
@@ -160,6 +162,7 @@ class _AddressScreenState extends State<AddressScreen>
   }
 
   void _onMapPointerDown(PointerDownEvent event) {
+    _dismissSearchKeyboard();
     _mapTouchStart = event.position;
   }
 
@@ -584,10 +587,16 @@ class _AddressScreenState extends State<AddressScreen>
   // SEARCH LOCATION SELECTION
   // ============================================================
 
+  void _dismissSearchKeyboard() {
+    if (!mounted) return;
+    _searchFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   Future<void> _selectSearchLocation(LatLng target) async {
     if (!mounted) return;
 
-    FocusScope.of(context).unfocus();
+    _dismissSearchKeyboard();
 
     _searchController.clear();
 
@@ -1138,6 +1147,7 @@ class _AddressScreenState extends State<AddressScreen>
       ),
       child: GooglePlaceAutoCompleteTextField(
         textEditingController: _searchController,
+        focusNode: _searchFocusNode,
         googleAPIKey: _googleApiKey,
         countries: const ["in"],
         isLatLngRequired: true,
@@ -1151,6 +1161,8 @@ class _AddressScreenState extends State<AddressScreen>
         ),
 
         itemClick: (prediction) {
+          if (!mounted) return;
+          _dismissSearchKeyboard();
           final description = prediction.description?.trim() ?? "";
 
           if (description.isEmpty) return;
@@ -1161,6 +1173,7 @@ class _AddressScreenState extends State<AddressScreen>
             TextPosition(offset: description.length),
           );
 
+          _dismissSearchKeyboard();
           _placeDetailReceived = false;
 
           final selectionId = ++_searchSelectionId;
@@ -1169,6 +1182,8 @@ class _AddressScreenState extends State<AddressScreen>
         },
 
         getPlaceDetailWithLatLng: (prediction) async {
+          if (!mounted) return;
+          _dismissSearchKeyboard();
           final latStr = prediction.lat;
           final lngStr = prediction.lng;
 

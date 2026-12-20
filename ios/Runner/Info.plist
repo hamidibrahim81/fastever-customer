@@ -1,3 +1,4 @@
+
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 
@@ -138,10 +139,15 @@
     </array>
 
 
-    <!-- ================= LOCATION PERMISSION ================= -->
+    <!-- ================= LOCATION PERMISSIONS ================= -->
 
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>FASTever uses your location to show nearby restaurants and services and help deliver orders to your location.</string>
+    <string>FASTever uses your location to show nearby restaurants and services, check delivery availability, and help you select an accurate delivery address.</string>
+
+    <!-- Required purpose string for location APIs referenced by SDKs -->
+
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>FASTever uses your location while you are using the app to check delivery availability, find nearby restaurants and services, and help you select your exact delivery address.</string>
 
 
     <!-- ================= FLUTTER / PERFORMANCE ================= -->
