@@ -61,7 +61,9 @@ Future<void> showServiceComingSoonDialog(
   BuildContext context,
   String serviceTitle,
 ) {
-  final title = serviceTitle.trim().isEmpty ? 'This service' : serviceTitle.trim();
+  final title = serviceTitle.trim().isEmpty
+      ? 'This service'
+      : serviceTitle.trim();
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -191,7 +193,9 @@ Future<void> showServiceComingSoonDialog(
 class AppColors {
   static const Color primary = Color(0xFF111827); // Deep Premium Slate/Black
   static const Color accent = Color(0xFFFF4D6D); // Vibrant Modern Pink/Red
-  static const Color background = Color(0xFFE6EFEE); // Soft Mist Teal Background
+  static const Color background = Color(
+    0xFFE6EFEE,
+  ); // Soft Mist Teal Background
   static const Color cardBg = Colors.white; // Card Surfaces
   static const Color success = Color(0xFF16A34A); // Trust Green
   static const Color offer = Color(0xFFF97316); // High-conversion Orange
@@ -229,7 +233,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _statusSubscription;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _statusSubscription;
   StreamSubscription<String>? _tokenSubscription;
 
   GateState _gateState = GateState.loading;
@@ -253,7 +258,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime? _lastBackPressedAt;
   bool _exitDialogOpen = false;
 
-
   @override
   void initState() {
     super.initState();
@@ -276,7 +280,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-
   bool _openingFoodHome = false;
 
   void _updateHome(VoidCallback change) {
@@ -297,9 +300,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _positionStreamSubscription?.pause();
     }
   }
-
-
-
 
   List<Map<String, dynamic>> get services => [
     {
@@ -600,7 +600,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildMainContent() {
     final quickCardHeight = ((MediaQuery.sizeOf(context).width - 52) / 3 / 0.70)
-        .clamp(112.0, 148.0).toDouble();
+        .clamp(112.0, 148.0)
+        .toDouble();
+    final header = _buildHomeHeader(quickCardHeight);
     return Scaffold(
       backgroundColor: AppColors.background,
       bottomNavigationBar: _buildBottomNavigation(),
@@ -698,11 +700,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
       ),
-      appBar: _buildHomeHeader(quickCardHeight),
       body: CustomScrollView(
         controller: _homeScrollController,
         physics: const BouncingScrollPhysics(),
         slivers: [
+          // Scroll the entire existing header with the home content.
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height:
+                  header.preferredSize.height +
+                  MediaQuery.paddingOf(context).top,
+              child: header,
+            ),
+          ),
           // CAKE BANNER (NOW CHECKING service_status['cakes_bakery'])
           SliverToBoxAdapter(
             child: Padding(
@@ -953,7 +963,8 @@ class OtherServicesScreen extends StatefulWidget {
 
 class _OtherServicesScreenState extends State<OtherServicesScreen> {
   Map<String, dynamic> _serviceStatuses = {};
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _statusSubscription;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _statusSubscription;
 
   @override
   void dispose() {
@@ -1199,4 +1210,3 @@ class _OtherServicesScreenState extends State<OtherServicesScreen> {
     );
   }
 }
-
