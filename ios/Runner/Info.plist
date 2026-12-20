@@ -1,158 +1,168 @@
-
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 
 <plist version="1.0">
 <dict>
 
-	<!-- ================= APP INFORMATION ================= -->
+    <!-- ================= APP INFORMATION ================= -->
 
-	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
 
-	<key>CFBundleDisplayName</key>
-	<string>FASTever</string>
+    <key>CFBundleDisplayName</key>
+    <string>FASTever</string>
 
-	<key>CFBundleExecutable</key>
-	<string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
 
-	<key>CFBundleIdentifier</key>
-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
 
-	<key>CFBundleName</key>
-	<string>FASTever</string>
+    <key>CFBundleName</key>
+    <string>FASTever</string>
 
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
 
-	<!-- Version from Flutter/pubspec.yaml -->
+    <key>CFBundleShortVersionString</key>
+    <string>$(FLUTTER_BUILD_NAME)</string>
 
-	<key>CFBundleShortVersionString</key>
-	<string>$(FLUTTER_BUILD_NAME)</string>
+    <key>CFBundleVersion</key>
+    <string>$(FLUTTER_BUILD_NUMBER)</string>
 
-	<key>CFBundleVersion</key>
-	<string>$(FLUTTER_BUILD_NUMBER)</string>
-
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
 
 
-	<!-- ================= FIREBASE ================= -->
+    <!-- ================= FIREBASE AUTHENTICATION ================= -->
 
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
 
-			<key>CFBundleURLSchemes</key>
-			<array>
+            <key>CFBundleURLSchemes</key>
+            <array>
 
-				<!-- REVERSED_CLIENT_ID -->
-				<string>com.googleusercontent.apps.580111714111-h14n4ecf14uesriivqi1i11hn52dh3pf</string>
+                <!-- Reversed Google Client ID -->
+                <string>com.googleusercontent.apps.580111714111-h14n4ecf14uesriivqi1i11hn52dh3pf</string>
 
-				<!-- Encoded Firebase iOS App ID -->
-				<string>app-1-580111714111-ios-81d74b00950a450146f58a</string>
+                <!-- Encoded Firebase iOS App ID -->
+                <string>app-1-580111714111-ios-81d74b00950a450146f58a</string>
 
-			</array>
-		</dict>
-	</array>
+            </array>
+        </dict>
+    </array>
 
-	<key>FirebaseAppDelegateProxyEnabled</key>
-	<true/>
+    <!-- Enable Firebase automatic AppDelegate integration -->
 
-
-	<!-- ================= LAUNCH SCREEN ================= -->
-
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
-
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
+    <key>FirebaseAppDelegateProxyEnabled</key>
+    <true/>
 
 
-	<!-- ================= UI SCENE LIFECYCLE ================= -->
+    <!-- ================= BACKGROUND MODES ================= -->
 
-	<key>UIApplicationSceneManifest</key>
-	<dict>
+    <!-- Firebase Phone Authentication and Push Notifications -->
 
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
-
-		<key>UISceneConfigurations</key>
-		<dict>
-
-			<key>UIWindowSceneSessionRoleApplication</key>
-			<array>
-				<dict>
-
-					<key>UISceneClassName</key>
-					<string>UIWindowScene</string>
-
-					<key>UISceneConfigurationName</key>
-					<string>flutter</string>
-
-					<key>UISceneDelegateClassName</key>
-					<string>FlutterSceneDelegate</string>
-
-					<key>UISceneStoryboardFile</key>
-					<string>Main</string>
-
-				</dict>
-			</array>
-
-		</dict>
-
-	</dict>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>fetch</string>
+        <string>remote-notification</string>
+    </array>
 
 
-	<!-- ================= IPHONE ORIENTATION ================= -->
+    <!-- ================= LAUNCH SCREEN ================= -->
 
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-	</array>
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
 
-
-	<!-- ================= IPAD ORIENTATION ================= -->
-
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
+    <key>UIMainStoryboardFile</key>
+    <string>Main</string>
 
 
-	<!-- ================= LOCATION ================= -->
+    <!-- ================= UI SCENE LIFECYCLE ================= -->
 
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>FASTever uses your location to show nearby restaurants and services and help deliver orders to your location.</string>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+
+        <key>UISceneConfigurations</key>
+        <dict>
+
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+
+                    <key>UISceneClassName</key>
+                    <string>UIWindowScene</string>
+
+                    <key>UISceneConfigurationName</key>
+                    <string>flutter</string>
+
+                    <key>UISceneDelegateClassName</key>
+                    <string>FlutterSceneDelegate</string>
+
+                    <key>UISceneStoryboardFile</key>
+                    <string>Main</string>
+
+                </dict>
+            </array>
+
+        </dict>
+
+    </dict>
 
 
-	<!-- ================= FLUTTER / PERFORMANCE ================= -->
+    <!-- ================= IPHONE ORIENTATION ================= -->
 
-	<key>CADisableMinimumFrameDurationOnPhone</key>
-	<true/>
-
-	<key>UIApplicationSupportsIndirectInputEvents</key>
-	<true/>
-
-	<key>io.flutter.embedded_views_preview</key>
-	<true/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+    </array>
 
 
-	<!-- ================= STATUS BAR ================= -->
+    <!-- ================= IPAD ORIENTATION ================= -->
 
-	<key>UIStatusBarHidden</key>
-	<false/>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
 
-	<key>UIViewControllerBasedStatusBarAppearance</key>
-	<false/>
+
+    <!-- ================= LOCATION PERMISSION ================= -->
+
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>FASTever uses your location to show nearby restaurants and services and help deliver orders to your location.</string>
+
+
+    <!-- ================= FLUTTER / PERFORMANCE ================= -->
+
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
+
+    <key>UIApplicationSupportsIndirectInputEvents</key>
+    <true/>
+
+    <key>io.flutter.embedded_views_preview</key>
+    <true/>
+
+
+    <!-- ================= STATUS BAR ================= -->
+
+    <key>UIStatusBarHidden</key>
+    <false/>
+
+    <key>UIViewControllerBasedStatusBarAppearance</key>
+    <false/>
 
 </dict>
 </plist>

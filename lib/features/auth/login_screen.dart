@@ -136,6 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _otpRequestLocked = false;
       _slowVerification = false;
       _slowRequest = false;
+      _showRecovery = false;
     });
   }
 
@@ -215,9 +216,13 @@ class _LoginScreenState extends State<LoginScreen> {
       case 'app-not-authorized':
       case 'invalid-app-credential':
       case 'captcha-check-failed':
-        return 'App verification failed. Please contact FASTever support.';
+      case 'missing-app-credential':
+      case 'missing-client-identifier':
+      case 'notification-not-forwarded':
+      case 'app-verification-failed':
+        return 'App verification failed (${e.code}). Please contact FASTever support.';
       default:
-        return 'Verification failed. Please try again.';
+        return 'Verification failed (${e.code}). Please try again.';
     }
   }
 
@@ -296,6 +301,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void _requestFailed(int generation, String code, String message) {
     if (!_isCurrentRequest(generation)) return;
     _logOtpFailure('request', code);
+    if (_verificationGeneration == generation && _verificationId.isNotEmpty) return;
     _awaitingOtpCallback = false;
     _stopRequestWait();
     if (_signInInProgress) return;
@@ -326,6 +332,9 @@ class _LoginScreenState extends State<LoginScreen> {
     _awaitingOtpCallback = true;
     setState(() {
       _attemptedOtp = true;
+      _otpSent = false;
+      _resendToken = null;
+      _showRecovery = false;
       _statusMessage = null;
       _autoSubmitted = false;
       _slowRequest = false;
@@ -369,7 +378,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _verifyOTP() async {
-    if (_signInInProgress || _loginCompleted || _isLoading) return;
+    if (_signInInProgress || _loginCompleted || _isLoading || !mounted) return;
     final otp = _otpController.text.trim();
     if (_verificationId.isEmpty) {
       _showError('Please request OTP again.');
@@ -454,6 +463,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     setState(() => _statusMessage = msg);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: Colors.black87,
